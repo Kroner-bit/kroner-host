@@ -116,11 +116,11 @@ jobs:
         run: |
           pdf=$(find docs/book -name '*.pdf' | head -n1)
           [ -n "$pdf" ] || { echo "No PDF produced"; exit 1; }
-          mv "$pdf" chart-documentation.pdf
+          mv "$pdf" kroner-host-documentation.pdf
 
       - name: Upload PDF artifact
         uses: actions/upload-artifact@v4
         with:
-          name: chart-documentation-pdf
-          path: chart-documentation.pdf
+          name: kroner-host-documentation-pdf
+          path: kroner-host-documentation.pdf
           retention-days: 30

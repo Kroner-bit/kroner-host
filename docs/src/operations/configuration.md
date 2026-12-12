@@ -9,18 +9,18 @@ A hostnak **nincs** központi konfigurációs fájlja; a beállítások az
 |---|---|---|
 | `workspaces.bin` | dock elrendezés, munkaterület-nevek (bincode) | törlés → alapértelmezett 4 munkaterület |
 | `plugins.session.json` | betöltött pluginok útvonala + capability-k | törlés → első indítás: minden plugin auto-load |
-| `logs\chart-host.log` | napló (append) | törlés biztonságos |
+| `logs\kroner-host.log` | napló (append) | törlés biztonságos |
 
 ## Plugin manifest (`plugin.toml`)
 
 A teljes, JSON Schema formátumú referencia:
-[`docs/plugin.toml.schema.json`](https://github.com/Kroner-bit/chart/blob/main/docs/plugin.toml.schema.json).
+[`docs/plugin.toml.schema.json`](https://github.com/Kroner-bit/kroner-host/blob/main/docs/plugin.toml.schema.json).
 
 ```toml
 name = "bus_inspector"
 version = "1.0.0"
 description = "Message Bus panel"
-author = "Chart Team"
+author = "Kroner Team"
 license = "MIT"
 
 [capabilities]
@@ -54,7 +54,7 @@ ignore_paths = ["target", ".git"]
 ## Environment
 
 * `RUST_LOG` — lásd [Logolás](logging.md).
-* `CHART_DOCS_PORT` — Swagger UI port, default `7741`; foglalt portnál
+* `KRONER_DOCS_PORT` — Swagger UI port, default `7741`; foglalt portnál
   a host ephemeral portot választ.
 
 ## Hot reload tuning

@@ -1,4 +1,4 @@
-# chart — mdBook dokumentáció
+# Kroner Host — mdBook dokumentáció
 
 ## Build
 

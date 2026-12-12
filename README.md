@@ -1,6 +1,6 @@
 <img src="assets/icon.svg" width="64" height="64" alt="">
 
-# chart — Modular Rust Host
+# Kroner Host
 
 > Részletes, diagramokkal ellátott rendszer-, üzemeltetési és plugin-fejlesztői dokumentáció: **[DOCUMENTATION.md](DOCUMENTATION.md)**,
 > és mdBook formátumban a **[docs/](docs/)** mappában (`mdbook build docs`,
@@ -15,7 +15,7 @@ Rust DLL-ek és Python szkriptek egyaránt.
 ## Felépítés
 
 ```
-chart/
+kroner-host/
 ├── plugin_api/           # Közös ABI + IPC protokoll (Rust és Python pluginek is ezt használják)
 ├── ui_kit/               # Közös egui téma + komponensek (a host ÉS a plugin panelek rajzolásához)
 ├── plugin_runner/        # Folyamat-izolált futtató a Rust DLL plugineknek
@@ -23,11 +23,12 @@ chart/
 │   └── src/
 │       ├── main.rs             # Bootstrap (75 sor)
 │       └── kernel/             # app, dock, bus, plugin_host, services, layout, session, logging
-└── plugins/              # A beépített panelek pluginként (mindegyik külön folyamat)    ├── log_viewer/             # Logs panel
-    ├── process_explorer/       # Process Monitor
-    ├── bus_inspector/          # Message Bus panel
-    ├── plugin_manager_ui/      # Plugin Manager panel
-    └── bus_graph/              # Bus Graph vizualizáció
+└── plugins/              # A beépített panelek pluginként (mindegyik külön folyamat)
+    ├── log_viewer/            # Logs panel
+    ├── process_explorer/      # Process Monitor
+    ├── bus_inspector/         # Message Bus panel
+    ├── plugin_manager_ui/     # Plugin Manager panel
+    └── bus_graph/             # Bus Graph vizualizáció
 ```
 
 ## Fő funkciók
@@ -51,7 +52,7 @@ chart/
 
 A log egyszerre három helyre megy:
 
-1. **Fájl**: `logs\chart-host.log` a `host.exe` mellett (törlés nélkül, futás
+1. **Fájl**: `logs\kroner-host.log` a `host.exe` mellett (törlés nélkül, futás
    szerint fűzve) — bővíthető diagnosztikához.
 2. **Konzol**: terminálból indítva látható.
 3. **Logs panel** (`log_viewer` plugin): valós idejű, színezett nézet,

@@ -46,7 +46,7 @@ app_dir/
 ├── plugin_runner.exe     # KÖTELEZŐ a host mellett (Rust DLL-ekhez)
 ├── WebView2Loader.dll    # Build automatikusan másolja
 ├── logs/
-│   └── chart-host.log    # Automatikusan létrejövő naplófájl
+│   └── kroner-host.log    # Automatikusan létrejövő naplófájl
 ├── workspaces.bin        # Dock elrendezés (futás közben jön létre)
 ├── plugins.session.json  # Betöltött pluginek + capability-k (futás közben)
 └── plugins/              # Ide kerülnek a .dll / .so / .py pluginok
@@ -62,7 +62,7 @@ mdbook serve      # élő nézet: http://localhost:3000
 
 ## Verifikáció
 
-* A **Logs** panel vagy a `logs\chart-host.log` mutatja a betöltést;
+* A **Logs** panel vagy a `logs\kroner-host.log` mutatja a betöltést;
   Swagger UI: `http://127.0.0.1:7741/docs/api`.
 * Ha a `plugin_runner.exe` nem található, a host hibát logol — mindig
   `cargo build --workspace`-tel buildelj, ne csak a `host` crate-et.

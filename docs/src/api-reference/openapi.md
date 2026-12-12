@@ -17,7 +17,7 @@ http://127.0.0.1:7741/docs/api/openapi.json  ← OpenAPI 3.0 spec
 ```
 
 * A szerver csak `127.0.0.1`-en hallgat (nincs hálózati expozíció).
-* Port: alapértelmezett `7741`, felülírás a `CHART_DOCS_PORT` környezeti
+* Port: alapértelmezett `7741`, felülírás a `KRONER_DOCS_PORT` környezeti
   változóval. Ha a port foglalt, a host ephemeral portra esik vissza és
   a tényleges URL a logban látszik.
 * A Swagger UI assetek (`swagger-ui-dist` 5.36.0) **a binaryba vannak

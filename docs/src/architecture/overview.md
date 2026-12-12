@@ -1,6 +1,6 @@
 # Architektúra áttekintés
 
-A `chart` **mikrokerneles** elvű: maga a főprogram (`host`) nem tartalmaz
+A `Kroner Host` **mikrokerneles** elvű: maga a főprogram (`host`) nem tartalmaz
 üzleti logikát, kizárólag alapszolgáltatásokat nyújt.
 
 ## Alapszolgáltatások (a kernelben)

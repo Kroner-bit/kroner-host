@@ -1,6 +1,6 @@
 # bus_inspector
 
-Message Bus panel plugin for the chart host. Replaces the built-in Message
+Message Bus panel plugin for the Kroner Host. Replaces the built-in Message
 Bus tab.
 
 - Subscribes to the bus wildcard topic (`"*"`) and logs every message.

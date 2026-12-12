@@ -20,7 +20,7 @@
 6. [ ] OpenAPI spec (`info.version`) szinkronban a protokoll-verzióval.
 7. [ ] Tag: `git tag -a v<verzió> -m "..."` + push.
 8. [ ] GitHub Release: automatikusan generált changelog + a
-       `chart-documentation-pdf` artifact csatolása.
+       `kroner-host-documentation-pdf` artifact csatolása.
 
 ## CI pipeline-ok
 

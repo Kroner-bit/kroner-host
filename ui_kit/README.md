@@ -1,6 +1,6 @@
 # kroner_ui_kit
 
-Part of the **Kroner SDK** ([chart](https://github.com/Kroner-bit/chart)) —
+Part of the **Kroner SDK** ([Kroner Host](https://github.com/Kroner-bit/kroner-host)) —
 one theme and one set of egui components for a modular Rust host, used by the
 host's **own panels and by plugin panels** alike, so every window in the app
 looks and behaves the same.

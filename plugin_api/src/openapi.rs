@@ -1,4 +1,4 @@
-//! OpenAPI 3.0 specification of the chart plugin protocol.
+//! OpenAPI 3.0 specification of the Kroner Host plugin protocol.
 //!
 //! The host has no REST endpoints: every interaction runs over the message
 //! bus and the runner/Python IPC lines, so this specification documents the
@@ -14,9 +14,9 @@ use utoipa::OpenApi;
 #[derive(OpenApi)]
 #[openapi(
     info(
-        title = "Chart Plugin API",
+        title = "Kroner Host Plugin API",
         version = "1.0.0",
-        description = "Plugin protocol schemas for the chart modular host.\n\n
+        description = "Plugin protocol schemas for the Kroner Host.\n\n
 The host has no REST surface: communication is topic-based pub/sub. This
 document lists the schema of every payload crossing the wire:
 
@@ -32,8 +32,8 @@ document lists the schema of every payload crossing the wire:
 Capabilities (`Capability`) are granted per plugin from its `plugin.toml`
 manifest, deny by default.",
         contact(
-            name = "chart contributors",
-            url = "https://github.com/Kroner-bit/chart"
+            name = "Kroner Host contributors",
+            url = "https://github.com/Kroner-bit/kroner-host"
         ),
         license(name = "MIT OR Apache-2.0", url = "https://spdx.org/licenses/MIT")
     ),

@@ -2,7 +2,7 @@
 name = "bus_graph"
 version = "1.0.0"
 edition = "2021"
-description = "Bus Graph plugin for the chart host: three-column visualization of publishers, topics and subscribers"
+description = "Bus Graph plugin for the Kroner Host: three-column visualization of publishers, topics and subscribers"
 
 [lib]
 crate-type = ["cdylib"]

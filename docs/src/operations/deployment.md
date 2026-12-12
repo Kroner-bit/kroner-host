@@ -14,7 +14,7 @@ mappájába másolja.
 ## Deploy csomag
 
 ```text
-chart/
+kroner-host/
 ├── host.exe
 ├── plugin_runner.exe        # KÖTELEZŐ a host mellett
 ├── WebView2Loader.dll
@@ -40,7 +40,7 @@ chart/
 | Változó | Jelentés |
 |---|---|
 | `RUST_LOG` | napló-részletesség (default `info,host=debug`) |
-| `CHART_DOCS_PORT` | Swagger UI port (default `7741`) |
+| `KRONER_DOCS_PORT` | Swagger UI port (default `7741`) |
 
 ## Dokumentáció telepítése (GitHub Pages)
 
@@ -49,7 +49,7 @@ A `.github/workflows/docs.yml` minden `main`-re pushnál:
 1. `mdbook build docs` → `docs/book/`
 2. lychee link check (offline, HTML linkek)
 3. deploy GitHub Pages-re (`actions/deploy-pages`)
-4. PDF build (`mdbook-pdf`) → artifact `chart-documentation-pdf`
+4. PDF build (`mdbook-pdf`) → artifact `kroner-host-documentation-pdf`
 
 A `.github/workflows/rustdoc.yml` a `cargo doc --workspace` kimenetet
 is Pages-re teszi (bejáró oldal a `kroner_plugin_api` crate-re).

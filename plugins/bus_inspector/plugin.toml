@@ -1,7 +1,7 @@
 name = "bus_inspector"
 version = "1.0.0"
 description = "Message Bus panel: publish messages, inspect traffic, Use/Resend"
-author = "Chart Team"
+author = "Kroner Team"
 license = "MIT"
 
 [capabilities]

@@ -1,8 +1,8 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://raw.githubusercontent.com/Kroner-bit/chart/main/docs/plugin.toml.schema.json",
-  "title": "chart plugin manifest (plugin.toml)",
-  "description": "A chart host plugin manifest fájl sémája. A manifest a plugin fájl mellett található: `<név>.plugin.toml` vagy `<név>/plugin.toml`.",
+  "$id": "https://raw.githubusercontent.com/Kroner-bit/kroner-host/main/docs/plugin.toml.schema.json",
+  "title": "Kroner Host plugin manifest (plugin.toml)",
+  "description": "A Kroner Host plugin manifest fájl sémája. A manifest a plugin fájl mellett található: `<név>.plugin.toml` vagy `<név>/plugin.toml`.",
   "type": "object",
   "required": ["name", "version"],
   "properties": {

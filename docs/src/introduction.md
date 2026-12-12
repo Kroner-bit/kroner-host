@@ -1,9 +1,9 @@
-# chart — Modular Rust Host
+# Kroner Host
 
 > Mikrokerneles asztali munkakeretrendszer: dockolható egui UI, központi
 > üzenetbusz, folyamat-izolált Rust és Python pluginek.
 
-A **chart** egy moduláris Rust alkalmazás. A fő program (`host`) egymagában
+A **Kroner Host** egy moduláris Rust alkalmazás. A fő program (`host`) egymagában
 csak infrastruktúra: dock rendszer, üzenetbusz, folyamatfigyelő és logolás.
 Minden panel és minden domain-logika **plugin**, amely saját operációs
 rendszer-folyamatban fut — egy Rust DLL (a `plugin_runner` izolált
@@ -25,7 +25,7 @@ folyamatában) vagy egy Python szkript (JSON IPC-n).
 
 * Beépített OpenAPI/Swagger referencia: `http://127.0.0.1:7741/docs/api` a
   futó hostban (részletek: [OpenAPI / Swagger](api-reference/openapi.md)).
-* Összefoglaló régi dokumentáció: [DOCUMENTATION.md](https://github.com/Kroner-bit/chart/blob/main/DOCUMENTATION.md).
+* Összefoglaló régi dokumentáció: [DOCUMENTATION.md](https://github.com/Kroner-bit/kroner-host/blob/main/DOCUMENTATION.md).
 * Rustdoc a crate-ekhez: `cargo doc --workspace --no-deps`.
 
 ## Keresés

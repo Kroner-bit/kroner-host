@@ -1,6 +1,6 @@
 # kroner_plugin_runner
 
-Part of the **Kroner SDK** ([chart](https://github.com/Kroner-bit/chart)) —
+Part of the **Kroner SDK** ([Kroner Host](https://github.com/Kroner-bit/kroner-host)) —
 the binary that runs **one native Rust plugin DLL in its own process**,
 isolated from the host.
 

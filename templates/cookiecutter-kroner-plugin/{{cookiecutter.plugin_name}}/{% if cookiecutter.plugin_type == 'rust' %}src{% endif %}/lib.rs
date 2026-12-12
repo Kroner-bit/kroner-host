@@ -1,6 +1,6 @@
 //! {{cookiecutter.description}}
 //!
-//! Generálva a chart cookiecutter sablonból (rust típus).
+//! Generálva a Kroner Host cookiecutter sablonból (rust típus).
 //! A `support` réteg safe wrappereket ad a C-ABI fölé.
 
 use kroner_plugin_api::{support, ButtonVariant, UiNode, ui_event_topic};

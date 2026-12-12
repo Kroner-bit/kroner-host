@@ -11,12 +11,12 @@ project adheres to [Semantic Versioning](https://semver.org/).
   - `RichTable` - table rows with action buttons (clicks reported as events),
   - `LogView` - virtualized, colour-coded, stick-to-bottom log view,
   - `BusGraph` - three-column bus graph canvas with crossing-minimised
-    column ordering (moved here from the chart host so plugins can draw it).
+    column ordering (moved here from the Kroner Host so plugins can draw it).
 - `fmt_bytes` / `fmt_rate` helpers (public, used by plugins showing rates).
 
 ## [1.0.0] - 2026-12-08
 
-First stable, published release. Extracted from the chart host
+First stable, published release. Extracted from the Kroner Host
 (`host/src/ui_kit.rs`) into a standalone crate so hosts and plugins can share
 the same look.
 

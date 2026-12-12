@@ -2,7 +2,7 @@
 name = "plugin_manager_ui"
 version = "1.0.0"
 edition = "2021"
-description = "Plugin Manager UI plugin for the chart host: load, unload and autostart overview"
+description = "Plugin Manager UI plugin for the Kroner Host: load, unload and autostart overview"
 
 [lib]
 crate-type = ["cdylib"]

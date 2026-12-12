@@ -3,7 +3,7 @@
 A `host/src/kernel/logging.rs` három célba ír egyszerre, nem-blokkoló
 módon (`tracing_appender::non_blocking`):
 
-1. **Fájl:** `logs\chart-host.log` a `host.exe` mellett (append).
+1. **Fájl:** `logs\kroner-host.log` a `host.exe` mellett (append).
 2. **stdout:** terminálból indítva.
 3. **Logs panel:** a `log_viewer` plugin a kernel `log.line` topicját
    figyeli.

@@ -1,7 +1,7 @@
 name = "process_explorer"
 version = "1.0.0"
 description = "Process Monitor: process table with filter, Kill and plugin Unload"
-author = "Chart Team"
+author = "Kroner Team"
 license = "MIT"
 
 [capabilities]

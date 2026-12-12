@@ -45,7 +45,7 @@ jobs:
         run: |
           cat > target/doc/index.html <<'EOF'
           <!DOCTYPE html>
-          <html><head><meta http-equiv="refresh" content="0;url=kroner_plugin_api/"><title>chart docs</title></head>
+          <html><head><meta http-equiv="refresh" content="0;url=kroner_plugin_api/"><title>Kroner Host docs</title></head>
           <body>Redirecting to <a href="kroner_plugin_api/">kroner_plugin_api</a>…</body></html>
           EOF
 

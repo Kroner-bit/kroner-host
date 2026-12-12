@@ -80,7 +80,7 @@ mod tests {
 
     #[test]
     fn saved_entries_round_trip_with_capabilities() {
-        let path = std::env::temp_dir().join("chart_session_test.json");
+        let path = std::env::temp_dir().join("kroner_session_test.json");
         let entries = vec![
             SessionPlugin {
                 path: PathBuf::from("plugins/a.dll"),
@@ -98,7 +98,7 @@ mod tests {
 
     #[test]
     fn legacy_plain_path_files_still_load() {
-        let path = std::env::temp_dir().join("chart_session_legacy.json");
+        let path = std::env::temp_dir().join("kroner_session_legacy.json");
         std::fs::write(&path, "[\"plugins/a.dll\", \"plugins/b.py\"]").unwrap();
         let entries = load(&path);
         assert_eq!(entries.len(), 2);
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn missing_or_broken_file_gives_empty_list() {
-        let path = std::env::temp_dir().join("chart_session_test_missing.json");
+        let path = std::env::temp_dir().join("kroner_session_test_missing.json");
         let _ = std::fs::remove_file(&path);
         assert!(load(&path).is_empty());
         std::fs::write(&path, "not json").unwrap();

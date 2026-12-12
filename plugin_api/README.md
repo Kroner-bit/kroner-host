@@ -1,6 +1,6 @@
 # kroner_plugin_api
 
-Part of the **Kroner SDK** ([chart](https://github.com/Kroner-bit/chart)) — the
+Part of the **Kroner SDK** ([Kroner Host](https://github.com/Kroner-bit/kroner-host)) — the
 common protocol crate shared by every participant of a modular Rust host:
 
 - **`HostApi`** — the C-ABI compatible struct a host hands to native Rust

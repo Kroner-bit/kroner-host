@@ -1,6 +1,6 @@
 # plugin_manager_ui
 
-Plugin Manager UI plugin for the chart host. Replaces the built-in Plugins
+Plugin Manager UI plugin for the Kroner Host. Replaces the built-in Plugins
 tab.
 
 - Subscribes to the kernel's `plugin.registry` snapshot (published once per

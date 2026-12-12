@@ -1,4 +1,4 @@
-# {{cookiecutter.plugin_name}} — chart plugin
+# {{cookiecutter.plugin_name}} — Kroner Host plugin
 
 {{cookiecutter.description}}
 

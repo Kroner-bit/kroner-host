@@ -91,4 +91,4 @@ DLL), `<név>/plugin.toml` vagy közös `plugin.toml` mappában.
 * `name`, `version`, `description`, `author`, `license`, `[ui]`,
   `[dependencies]` — tájékoztató jellegű mezők.
 
-A teljes séma JSON-Neutron formátumban: [`docs/plugin.toml.schema.json`](https://github.com/Kroner-bit/chart/blob/main/docs/plugin.toml.schema.json).
+A teljes séma JSON-Neutron formátumban: [`docs/plugin.toml.schema.json`](https://github.com/Kroner-bit/kroner-host/blob/main/docs/plugin.toml.schema.json).

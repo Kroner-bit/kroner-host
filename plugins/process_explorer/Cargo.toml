@@ -2,7 +2,7 @@
 name = "process_explorer"
 version = "1.0.0"
 edition = "2021"
-description = "Process Monitor plugin for the chart host: process table with filter, kill and plugin unload"
+description = "Process Monitor plugin for the Kroner Host: process table with filter, kill and plugin unload"
 
 [lib]
 crate-type = ["cdylib"]

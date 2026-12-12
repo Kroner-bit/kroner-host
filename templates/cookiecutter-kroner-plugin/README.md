@@ -1,14 +1,14 @@
-# chart plugin template
+# Kroner Host plugin template
 
-Cookiecutter sablon: percd Google-szinten induló chart plugin.
+Cookiecutter sablon: percd Google-szinten induló Kroner Host plugin.
 
 ## Használat
 
 ```bash
 pip install cookiecutter
-cookiecutter gh:Kroner-bit/chart --directory templates/cookiecutter-chart-plugin
+cookiecutter gh:Kroner-bit/kroner-host --directory templates/cookiecutter-kroner-plugin
 # vagy lokálisan:
-cookiecutter templates/cookiecutter-chart-plugin
+cookiecutter templates/cookiecutter-kroner-plugin
 ```
 
 A varázsló bekéri a nevet, típust (rust/python) és alapértelmezett capability-ket,

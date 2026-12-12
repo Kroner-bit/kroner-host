@@ -113,12 +113,12 @@ pub fn init_logging() -> Logging {
         .unwrap_or_else(|| PathBuf::from("."));
     let log_dir = exe_dir.join("logs");
     let _ = std::fs::create_dir_all(&log_dir);
-    let log_path = log_dir.join("chart-host.log");
+    let log_path = log_dir.join("kroner-host.log");
 
     let (tx, ui_rx) = unbounded::<String>();
 
     // File sink (non-blocking worker).
-    let appender = tracing_appender::rolling::never(&log_dir, "chart-host.log");
+    let appender = tracing_appender::rolling::never(&log_dir, "kroner-host.log");
     let (file, file_guard) = tracing_appender::non_blocking(appender);
 
     // Stdout sink (separate non-blocking worker) - the UI thread must never

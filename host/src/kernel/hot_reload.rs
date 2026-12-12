@@ -734,7 +734,7 @@ mod tests {
 
     #[test]
     fn config_defaults_when_the_section_is_missing() {
-        let dir = std::env::temp_dir().join(format!("chart_hr_cfg_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kroner_hr_cfg_{}", std::process::id()));
         let plugin = dir.join("plugins").join("demo.dll");
         write(&dir.join("plugins").join("demo.plugin.toml"), "name = \"demo\"\n");
         let config = hot_reload_config_for(&plugin);
@@ -747,7 +747,7 @@ mod tests {
 
     #[test]
     fn config_section_is_honored() {
-        let dir = std::env::temp_dir().join(format!("chart_hr_cfg2_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kroner_hr_cfg2_{}", std::process::id()));
         let plugin = dir.join("demo.py");
         write(
             &dir.join("demo.plugin.toml"),
@@ -763,7 +763,7 @@ mod tests {
 
     #[test]
     fn crate_dir_is_found_from_both_layouts() {
-        let root = std::env::temp_dir().join(format!("chart_hr_crate_{}", std::process::id()));
+        let root = std::env::temp_dir().join(format!("kroner_hr_crate_{}", std::process::id()));
         write(&root.join("Cargo.toml"), "[workspace]\nmembers = [\"plugins/demo\"]\n");
         write(&root.join("plugins").join("demo").join("Cargo.toml"), "[package]\nname = \"demo\"\n");
 
@@ -797,7 +797,7 @@ mod tests {
 
     #[test]
     fn staging_and_cleanup_write_next_to_the_plugin() {
-        let dir = std::env::temp_dir().join(format!("chart_hr_stage_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kroner_hr_stage_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let plugin = dir.join("demo.dll");
         std::fs::write(&plugin, b"old").unwrap();
@@ -820,7 +820,7 @@ mod tests {
 
     #[test]
     fn python_plugins_have_nothing_to_stage() {
-        let dir = std::env::temp_dir().join(format!("chart_hr_pystage_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kroner_hr_pystage_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let plugin = dir.join("demo.py");
         std::fs::write(&plugin, b"print('hi')").unwrap();
@@ -833,7 +833,7 @@ mod tests {
     fn watcher_events_map_to_the_right_plugin() {
         let mut manager = HotReloadManager::new();
         // Simulate watched entries without touching notify.
-        let crate_dir = std::env::temp_dir().join(format!("chart_hr_match_{}", std::process::id()));
+        let crate_dir = std::env::temp_dir().join(format!("kroner_hr_match_{}", std::process::id()));
         let plugin = crate_dir.join("demo.dll");
         manager.watched.insert(
             "demo".to_string(),

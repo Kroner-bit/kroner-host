@@ -1,7 +1,7 @@
 name = "bus_graph"
 version = "1.0.0"
 description = "Bus Graph: three-column visualization of publishers, topics and subscribers with traffic rates"
-author = "Chart Team"
+author = "Kroner Team"
 license = "MIT"
 
 [capabilities]

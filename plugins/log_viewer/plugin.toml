@@ -1,7 +1,7 @@
 name = "log_viewer"
 version = "1.0.0"
 description = "Logs panel: live log feed with filtering, export, clear and tail"
-author = "Chart Team"
+author = "Kroner Team"
 license = "MIT"
 
 [capabilities]

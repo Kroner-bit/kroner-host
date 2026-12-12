@@ -592,7 +592,7 @@ impl HostApp {
             )
             .show(ctx, |ui| {
                 egui::menu::bar(ui, |ui| {
-                    ui.label(egui::RichText::new("Modular Host").strong().color(color::FG));
+                    ui.label(egui::RichText::new("Kroner Host").strong().color(color::FG));
                     ui.add_space(12.0);
                     ui.menu_button("Workspace", |ui| {
                         ui.set_min_width(200.0);

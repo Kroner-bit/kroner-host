@@ -19,7 +19,7 @@
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
 
-/// Default port for the docs server. Override with the `CHART_DOCS_PORT`
+/// Default port for the docs server. Override with the `KRONER_DOCS_PORT`
 /// environment variable.
 const DEFAULT_PORT: u16 = 7741;
 
@@ -28,7 +28,7 @@ const INDEX_HTML: &str = r##"<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Chart Plugin API - Swagger UI</title>
+  <title>Kroner Host Plugin API - Swagger UI</title>
   <link rel="stylesheet" href="swagger-ui.css">
 </head>
 <body>
@@ -62,7 +62,7 @@ const NOT_FOUND_HTML: &str = r#"<!DOCTYPE html>
 /// Starts the docs server on a background thread. Never panics; a failed
 /// bind is logged and the host runs on without Swagger UI.
 pub fn spawn() {
-    let port = std::env::var("CHART_DOCS_PORT")
+    let port = std::env::var("KRONER_DOCS_PORT")
         .ok()
         .and_then(|v| v.parse().ok())
         .unwrap_or(DEFAULT_PORT);
@@ -85,7 +85,7 @@ fn run(port: u16) {
     let url = format!("http://{}", local.map_or(port.to_string(), |a| a.to_string()));
     tracing::info!(
         url = %format!("{url}/docs/api"),
-        "Swagger UI available (127.0.0.1 only, override port with CHART_DOCS_PORT)"
+        "Swagger UI available (127.0.0.1 only, override port with KRONER_DOCS_PORT)"
     );
 
     for stream in listener.incoming() {
@@ -225,7 +225,7 @@ mod tests {
     fn spec_endpoint_serves_json() {
         // The spec is generated from the plugin_api schemas; check a few keys.
         let spec = kroner_plugin_api::openapi_json();
-        assert_eq!(spec["info"]["title"], "Chart Plugin API");
+        assert_eq!(spec["info"]["title"], "Kroner Host Plugin API");
         assert!(spec["components"]["schemas"]["UiNode"].is_object());
     }
 
@@ -272,7 +272,7 @@ mod tests {
         let spec = fetch("/docs/api/openapi.json");
         let spec_str = String::from_utf8_lossy(&spec);
         assert!(spec_str.starts_with("HTTP/1.1 200 OK"));
-        assert!(spec_str.contains("\"Chart Plugin API\""));
+        assert!(spec_str.contains("\"Kroner Host Plugin API\""));
 
         // Vendored assets
         for path in [

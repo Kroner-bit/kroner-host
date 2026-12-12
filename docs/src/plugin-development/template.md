@@ -1,6 +1,6 @@
 # Cookiecutter sablon
 
-A `templates/cookiecutter-chart-plugin` sablon egy futtatható plugin vázat
+A `templates/cookiecutter-kroner-plugin` sablon egy futtatható plugin vázat
 generál percek alatt.
 
 ## Használat
@@ -9,10 +9,10 @@ generál percek alatt.
 pip install cookiecutter
 
 # Lokálisan (workspace-ből):
-cookiecutter templates/cookiecutter-chart-plugin
+cookiecutter templates/cookiecutter-kroner-plugin
 
 # Közvetlenül a repóból:
-cookiecutter https://github.com/Kroner-bit/chart --directory templates/cookiecutter-chart-plugin
+cookiecutter https://github.com/Kroner-bit/kroner-host --directory templates/cookiecutter-kroner-plugin
 ```
 
 ## Kérdezett változók

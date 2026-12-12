@@ -20,7 +20,7 @@
 
 ## Naplófájlok
 
-* `logs\chart-host.log` a `host.exe` mellett (hozzáfűzve, törlés nélkül) —
+* `logs\kroner-host.log` a `host.exe` mellett (hozzáfűzve, törlés nélkül) —
   a Logs panel **Open file** gombja is ide nyit.
 * A dokumentációs szerver címe a log elején látszik:
   `http://127.0.0.1:7741/docs/api`.

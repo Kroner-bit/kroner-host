@@ -1,4 +1,4 @@
-# `chart` — Modular Rust Host: Teljes Rendszer-, Üzemeltetési és Fejlesztői Dokumentáció
+# Kroner Host: Teljes Rendszer-, Üzemeltetési és Fejlesztői Dokumentáció
 
 > Egy felhasználásfüggetlen, nagy teljesítményű, mikrokerneles asztali munkakeretrendszer (Rust + `egui_dock` + `WebView2` + folyamat-izolált Rust és Python pluginok + központi üzenetbusz).
 
@@ -23,7 +23,7 @@
 
 ## 1. Rendszerarchitektúra és Alapelvek
 
-A `chart` egy **mikrokerneles** elvű hoszt alkalmazás: maga a főprogram (`host`) nem tartalmaz üzleti logikát, kizárólag az alábbi alapszolgáltatásokat nyújtja:
+A `Kroner Host` egy **mikrokerneles** elvű hoszt alkalmazás: maga a főprogram (`host`) nem tartalmaz üzleti logikát, kizárólag az alábbi alapszolgáltatásokat nyújtja:
 
 * **Egységes, dockolható munkaterület** (`eframe` / `egui` + `egui_dock`): több panel elrendezése egyetlen ablakon belül.
 * **Központi Üzenetbusz (Message Bus)**: topic-alapú Publish/Subscribe adatcsere a modulok között, valós idejű forgalomstatisztikával.
@@ -76,7 +76,7 @@ flowchart TB
 A repository egyetlen Cargo workspace-ként szerveződik:
 
 ```text
-chart/
+kroner-host/
 ├── Cargo.toml                  # Workspace definíció (plugin_api, ui_kit, host, plugin_runner)
 ├── README.md                   # Rövid áttekintő és gyorsindítás
 ├── DOCUMENTATION.md            # Ez a teljes dokumentáció
@@ -249,7 +249,7 @@ flowchart LR
 
 #### Logs
 * Legfeljebb `2000` sort tart a memóriában.
-* Szabad szavas keresőmező (`Filter…`), `Debug / trace` kapcsoló, **Open file** gomb (megnyitja a `logs\chart-host.log` fájlt az alapértelmezett szerkesztőben) és **Clear view**.
+* Szabad szavas keresőmező (`Filter…`), `Debug / trace` kapcsoló, **Open file** gomb (megnyitja a `logs\kroner-host.log` fájlt az alapértelmezett szerkesztőben) és **Clear view**.
 
 ---
 
@@ -280,7 +280,7 @@ app_dir/
 ├── plugin_runner.exe     # KÖTELEZŐ a host mellett (Rust DLL-ekhez)
 ├── WebView2Loader.dll    # WebView2 betöltő (build automatikusan másolja)
 ├── logs/
-│   └── chart-host.log    # Automatikusan létrejövő naplófájl
+│   └── kroner-host.log    # Automatikusan létrejövő naplófájl
 └── plugins/              # Ide kerülnek a .dll / .so / .py pluginok
     ├── log_viewer.dll          # Beépített panelpluginek
     ├── process_explorer.dll
@@ -302,7 +302,7 @@ powershell -ExecutionPolicy Bypass -File scripts\sync_plugins.ps1
 ### 5.3 Naplózás és `RUST_LOG`
 
 A naplózás (`host/src/logging.rs`) három célba ír egyszerre nem-blokkoló módon (`tracing_appender::non_blocking`):
-1. `logs\chart-host.log` (hozzáfűzve, törlés nélkül).
+1. `logs\kroner-host.log` (hozzáfűzve, törlés nélkül).
 2. `stdout` (terminálból indítva).
 3. A **Logs** panel (`log_viewer` plugin), amely a kernel `log.line` topicját figyeli.
 
@@ -323,7 +323,7 @@ $env:RUST_LOG="debug,wry=warn,webview2=warn"; .\target\debug\host.exe
 ### 5.4 Watchdog és Pánik-kezelés
 * **UI Watchdog:** 2 másodpercenként ellenőrzi a `UI_FRAME_COUNTER` számlálót. Ha nem nő, kér egy repaintet és vár még 2 másodpercet; ≥ 4 másodperces elakadásnál `ERROR` bejegyzést ír (`Watchdog: UI THREAD STALLED`).
 * **Frame időmérés:** `> 150 ms` frame időnél `WARN` (`Slow UI frame`), `> 1000 ms` frame-ek közötti szünetnél `WARN` (`Frame gap`) kerül a logba.
-* **Pánik Hook:** Bármely szálon bekövetkező Rust pánik teljes `Backtrace`-szel bekerül a `chart-host.log` fájlba.
+* **Pánik Hook:** Bármely szálon bekövetkező Rust pánik teljes `Backtrace`-szel bekerül a `kroner-host.log` fájlba.
 
 ### 5.5 Gyakori üzemeltetési hibák
 

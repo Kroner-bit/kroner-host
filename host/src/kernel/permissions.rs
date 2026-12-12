@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn manifest_discovery_finds_deployed_and_source_layouts() {
-        let dir = std::env::temp_dir().join(format!("chart_caps_test_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kroner_caps_test_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let deployed = dir.join("demo.plugin.toml");
         std::fs::write(&deployed, "webview = true\n").unwrap();
@@ -307,7 +307,7 @@ mod tests {
 
     #[test]
     fn broken_manifest_denies_everything() {
-        let dir = std::env::temp_dir().join(format!("chart_caps_bad_{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("kroner_caps_bad_{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let manifest = dir.join("broken.plugin.toml");
         std::fs::write(&manifest, "webview = = = not toml").unwrap();

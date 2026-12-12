@@ -5,7 +5,7 @@ A leggyorsabb út a **cookiecutter sablon**:
 
 ```bash
 pip install cookiecutter
-cookiecutter https://github.com/Kroner-bit/chart --directory templates/cookiecutter-chart-plugin
+cookiecutter https://github.com/Kroner-bit/kroner-host --directory templates/cookiecutter-kroner-plugin
 ```
 
 A varázsló plugin-nevet, típust (rust/python) és alap capability-ket kér,

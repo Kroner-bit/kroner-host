@@ -1,6 +1,6 @@
 # bus_graph
 
-Bus Graph plugin for the chart host. Replaces the built-in Bus Graph tab.
+Bus Graph plugin for the Kroner Host. Replaces the built-in Bus Graph tab.
 
 Subscribes to the kernel's `bus.snapshot` topic (published once per second
 while a plugin listens) and renders the three-column graph - publishers,

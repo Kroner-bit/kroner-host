@@ -30,14 +30,14 @@ impl State {
     }
 }
 
-/// `<exe dir>/logs/chart-host.log` - the host writes its log next to its own
+/// `<exe dir>/logs/kroner-host.log` - the host writes its log next to its own
 /// executable, and the plugin runner runs from the same directory.
 fn default_log_path() -> String {
     std::env::current_exe()
         .ok()
-        .and_then(|p| p.parent().map(|d| d.join("logs").join("chart-host.log")))
+        .and_then(|p| p.parent().map(|d| d.join("logs").join("kroner-host.log")))
         .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_else(|| "logs/chart-host.log".to_string())
+        .unwrap_or_else(|| "logs/kroner-host.log".to_string())
 }
 
 static STATE: OnceLock<Mutex<State>> = OnceLock::new();

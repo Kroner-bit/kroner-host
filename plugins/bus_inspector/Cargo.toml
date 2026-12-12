@@ -2,7 +2,7 @@
 name = "bus_inspector"
 version = "1.0.0"
 edition = "2021"
-description = "Message Bus plugin for the chart host: publish messages, inspect traffic, Use/Resend"
+description = "Message Bus plugin for the Kroner Host: publish messages, inspect traffic, Use/Resend"
 
 [lib]
 crate-type = ["cdylib"]

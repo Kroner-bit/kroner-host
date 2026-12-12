@@ -1,6 +1,6 @@
 # process_explorer
 
-Process Monitor plugin for the chart host. Replaces the built-in Processes
+Process Monitor plugin for the Kroner Host. Replaces the built-in Processes
 tab.
 
 - Subscribes to the kernel's `process.snapshot` topic (published once per

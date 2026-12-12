@@ -1,4 +1,4 @@
-//! Modular Host - bootstrap only.
+//! Kroner Host - bootstrap only.
 //!
 //! Everything the host does lives in the `kernel/` modules: dock, bus,
 //! plugin host, layout/session persistence, logging, process registry and
@@ -38,13 +38,13 @@ fn main() -> eframe::Result<()> {
     let log_rx = logging.ui_rx.clone();
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title("Modular Host")
+            .with_title("Kroner Host")
             .with_inner_size([1280.0, 800.0])
             .with_min_inner_size([720.0, 480.0]),
         ..Default::default()
     };
     let result = eframe::run_native(
-        "Modular Host",
+        "Kroner Host",
         options,
         Box::new(move |cc| {
             // Log which GPU / OpenGL driver the window actually runs on.

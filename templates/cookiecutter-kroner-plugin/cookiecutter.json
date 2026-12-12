@@ -1,7 +1,7 @@
 {
     "plugin_name": "my_plugin",
     "plugin_version": "0.1.0",
-    "description": "My chart plugin",
+    "description": "My Kroner Host plugin",
     "author": "Your Name",
     "license": "MIT",
     "plugin_type": ["rust", "python"],
