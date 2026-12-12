@@ -10,6 +10,8 @@ Egy moduláris, plugin-alapú Rust alkalmazás. A fő program (`host`) egy egui/
 ablak dockolt panelekkel, amelybe különálló modulok (pluginek) tölthetők be:
 Rust DLL-ek és Python szkriptek egyaránt.
 
+![Képernyőkép a futó alkalmazásról: Bus Graph, Logs, Message Bus és Processes panelek](assets/screenshot.png)
+
 ## Felépítés
 
 ```
@@ -21,16 +23,11 @@ chart/
 │   └── src/
 │       ├── main.rs             # Bootstrap (75 sor)
 │       └── kernel/             # app, dock, bus, plugin_host, services, layout, session, logging
-├── plugins/              # A beépített panelek pluginként (mindegyik külön folyamat)
-│   ├── log_viewer/             # Logs panel
-│   ├── process_explorer/       # Process Monitor
-│   ├── bus_inspector/          # Message Bus panel
-│   ├── plugin_manager_ui/      # Plugin Manager panel
-│   ├── webview_host/           # WebView2 panel nyitás
-│   └── bus_graph/              # Bus Graph vizualizáció
-└── examples/
-    ├── rust_plugin/      # Példa Rust plugin (CDYLIB, plugin_init entry point)
-    └── py_plugin/        # Példa Python plugin (JSON sorok stdin/stdout-on)
+└── plugins/              # A beépített panelek pluginként (mindegyik külön folyamat)    ├── log_viewer/             # Logs panel
+    ├── process_explorer/       # Process Monitor
+    ├── bus_inspector/          # Message Bus panel
+    ├── plugin_manager_ui/      # Plugin Manager panel
+    └── bus_graph/              # Bus Graph vizualizáció
 ```
 
 ## Fő funkciók
@@ -171,9 +168,6 @@ cargo build --workspace
 powershell -ExecutionPolicy Bypass -File scripts\sync_plugins.ps1
 # Fő alkalmazás:
 target\debug\host.exe
-# Példa Rust plugin DLL (a Plugin Managerben betölthető):
-target\debug\rust_plugin.dll
-# Példa Python plugin: examples/py_plugin/plugin.py
 ```
 
 ## Használat
@@ -195,23 +189,14 @@ target\debug\rust_plugin.dll
    (Kill / Unload), a **Logs** panel (`log_viewer`) az élő logot mutatja,
    a **Bus Graph** (`bus_graph`) a busz forgalmát rajzolja.
 
-A fejlesztés során a build után a sync script másol (vagy kézzel, mint
-korábban):
+A fejlesztés során a build után a sync script másol:
 
 ```sh
 cargo build --workspace
 powershell -ExecutionPolicy Bypass -File scripts\sync_plugins.ps1
-copy examples\py_plugin\plugin.py target\debug\plugins\
 ```
 (Debug exehez `target\debug\plugins\`, release exehez
 `powershell ... sync_plugins.ps1 release`.)
-
-### Demo Browser (rust_plugin)
-
-A `rust_plugin.dll` betöltésekor azonnal megnyílik egy **Demo Browser** nevű
-WebView2 panel, amely a google.com-ot tölti be. Ha bezárod az ablakot, a
-**Message Bus** panelen a topic `browser.open`, payload `{"open": true}`
-publikálásával újra megnyitható.
 
 A rendszer teljesen felhasználás-független: nincs beépített domain-logika,
 csak busz, panelkezelés és folyamatmonitorozás.

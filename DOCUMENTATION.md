@@ -77,7 +77,7 @@ A repository egyetlen Cargo workspace-ként szerveződik:
 
 ```text
 chart/
-├── Cargo.toml                  # Workspace definíció (plugin_api, ui_kit, host, plugin_runner, examples/rust_plugin)
+├── Cargo.toml                  # Workspace definíció (plugin_api, ui_kit, host, plugin_runner)
 ├── README.md                   # Rövid áttekintő és gyorsindítás
 ├── DOCUMENTATION.md            # Ez a teljes dokumentáció
 ├── assets/
@@ -96,9 +96,7 @@ chart/
 │       └── logging.rs          # 3-irányú nem-blokkoló naplózás + Windows QuickEdit tiltás
 ├── plugin_runner/              # kroner_plugin_runner crate: izolált futtató környezet Rust DLL-ekhez (plugin_runner.exe)
 │   └── src/main.rs             # TCP kliens, libloading, HostApi C-ABI híd
-└── examples/
-    ├── rust_plugin/            # Minta Rust cdylib plugin (WebView2 Demo Browser + bus)
-    └── py_plugin/              # Minta Python plugin (interaktív UiNode panel + periodikus bus publish)
+└── scripts/                    # sync_plugins.ps1: a beépített plugin DLL-ek telepítése
 ```
 
 ---
@@ -191,11 +189,10 @@ adatot szolgáltat: a `kernel/services.rs` a buszon publikálja a snapshotokat
 | **Message Bus** | `plugins/bus_inspector` | wildcard (`*`) feliratkozás + publish |
 | **Plugins** | `plugins/plugin_manager_ui` | kérések: `plugin.load`, `plugin.unload`, `plugin.refresh` |
 | **Logs** | `plugins/log_viewer` | `log.line` feed + export |
-| **Web View** | `plugins/webview_host` | `webview.open` topic / panel UI |
 
 A WebView2 natív gyerekablakok kezelése (létrehozás, bounds/visibility sync)
-kernel-infrastruktúra marad (`kernel/app.rs`); a `webview_host` plugin erre
-épülő frontend.
+kernel-infrastruktúra (`kernel/app.rs`); bármely plugin `webview = true`
+capability-vel nyithat WebView panelt az `open_webview` API-n keresztül.
 
 #### Bus Graph (Adatforgalmi gráf)
 Három oszlopban jeleníti meg a busz topológiáját:
@@ -203,17 +200,17 @@ Három oszlopban jeleníti meg a busz topológiáját:
 ```mermaid
 flowchart LR
     subgraph P["PUBLISHERS (bal oszlop)"]
-        P1["py_plugin"]
+        P1["plugin"]
         P2["HostUI"]
     end
     subgraph T["TOPICS (középső oszlop)"]
-        T1["demo.topic"]
-        T2["ui.event.py_demo_panel"]
-        T3["browser.open"]
+        T1["custom.topic"]
+        T2["ui.event.my_panel"]
+        T3["process.kill"]
     end
     subgraph S["SUBSCRIBERS (jobb oszlop)"]
-        S1["py_plugin"]
-        S2["rust_plugin"]
+        S1["plugin_a"]
+        S2["plugin_b"]
     end
 
     P1 -->|"msg/s · B/s (kék / narancs >20KB/s)"| T1
@@ -289,16 +286,12 @@ app_dir/
     ├── process_explorer.dll
     ├── bus_inspector.dll
     ├── plugin_manager_ui.dll
-    ├── webview_host.dll
-    ├── bus_graph.dll
-    ├── rust_plugin.dll         # Példa plugin
-    └── plugin.py               # Példa Python plugin
+    └── bus_graph.dll
 ```
 
-Példa pluginok bemásolása debug build után:
+Beépített pluginok bemásolása debug build után:
 ```powershell
 powershell -ExecutionPolicy Bypass -File scripts\sync_plugins.ps1
-copy examples\py_plugin\plugin.py target\debug\plugins\
 .\target\debug\host.exe
 ```
 
@@ -338,7 +331,7 @@ $env:RUST_LOG="debug,wry=warn,webview2=warn"; .\target\debug\host.exe
 | :--- | :--- | :--- |
 | `plugin_runner.exe not found` | Csak a `host` lett buildelve | Futtasd a `cargo build --workspace` parancsot, és tartsd a `plugin_runner.exe`-t a `host.exe` mellett. |
 | `No working Python interpreter found` | Nincs Python a PATH-ban, vagy a Microsoft Store stub aktív | Telepítsd a Python 3-at (`PATH`-ba véve), vagy kapcsold ki a Windows *App execution aliases* alatt a `python.exe` stubot. |
-| A `rust_plugin` böngészőfülét bezártam, hogy nyitom vissza? | A `Window` menü csak a `UiNode` alapú plugin paneleket listázza | A **Message Bus** panelen publikálj a `browser.open` topicra tetszőleges payloaddal (pl. `{"open": true}`). |
+| A webview panel üres / nem nyílik | a plugin manifestjében nincs `webview = true` capability | Tedd a plugin `plugin.toml`-jába a `[capabilities]` alá a `webview = true` sort, és töltsd újra. |
 | A WebView2 panel eltűnik húzás közben | Tudatos villódzásgátló | Lebegő ablakoknál és ablakmozgatás közben a gyermek WebView2 elrejtőzik, elengedéskor azonnal visszatér. |
 
 ---
@@ -645,7 +638,7 @@ flowchart LR
     HOST <-->|"HostApi (teljes jogkör)"| RP
     RP <-->|"Szűrt sub_api (PyO3 vagy stdin/stdout)"| SUB1
     RP <-->|"Szűrt sub_api (PyO3 vagy stdin/stdout)"| SUB2
-    RP -.->|"register_process(sub_pid, 'Strat-1', 'rust_plugin')"| HOST
+    RP -.->|"register_process(sub_pid, 'Strat-1', 'regisztrált plugin')"| HOST
 ```
 
 ### Megvalósítási minta (izolált worker processzként — külső fordítási függőség nélkül)

@@ -75,18 +75,27 @@ pub fn add_tab(dock: &mut DockState<PanelTab>, content: TabContent) {
             // is not its traversal order, so a position from `iter()` is NOT
             // a valid NodeIndex (indexing with it crashed on startup).
             let tree = dock.main_surface();
-            (0..tree.len())
-                .map(NodeIndex)
-                .find(|&n| tree[n].is_leaf())
+            // Guard against empty tree (len == 0) to avoid index out of bounds.
+            if tree.len() == 0 {
+                None
+            } else {
+                (0..tree.len())
+                    .map(NodeIndex)
+                    .find(|&n| tree[n].is_leaf())
+            }
         }
     };
     if let Some(n) = target {
-        if let Node::Leaf { tabs, .. } = &mut dock.main_surface_mut()[n] {
-            tabs.push(tab);
-            return;
+        // Double-check the index is still valid (defensive).
+        let tree = dock.main_surface();
+        if n.0 < tree.len() {
+            if let Node::Leaf { tabs, .. } = &mut dock.main_surface_mut()[n] {
+                tabs.push(tab);
+                return;
+            }
         }
     }
-    // Empty layout: there is no view to steal focus from.
+    // Empty layout or no leaf found: there is no view to steal focus from.
     dock.main_surface_mut().push_to_first_leaf(tab);
 }
 

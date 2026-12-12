@@ -28,11 +28,8 @@ cargo test --workspace
 ## Futtatás
 
 ```powershell
-# Pluginok átmásolása a target mappába (a beépített 6 panelplugin)
+# Pluginok átmásolása a target mappába (a beépített 5 panelplugin)
 powershell -ExecutionPolicy Bypass -File scripts\sync_plugins.ps1
-
-# Példa Python plugin
-copy examples\py_plugin\plugin.py target\debug\plugins\
 
 .\target\debug\host.exe
 ```

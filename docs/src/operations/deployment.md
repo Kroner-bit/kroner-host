@@ -7,7 +7,7 @@ cargo build --workspace --release
 powershell -ExecutionPolicy Bypass -File scripts\sync_plugins.ps1 -ProfileKind release
 ```
 
-A `scripts/sync_plugins.ps1` a 6 beépített panelplugin DLL-jét és
+A `scripts/sync_plugins.ps1` az 5 beépített panelplugin DLL-jét és
 manifestjét (`<név>.plugin.toml` néven) a target mappa `plugins/`
 mappájába másolja.
 
@@ -23,9 +23,7 @@ chart/
 │   ├── process_explorer.dll + ...
 │   ├── bus_inspector.dll + ...
 │   ├── plugin_manager_ui.dll + ...
-│   ├── webview_host.dll + ...
-│   ├── bus_graph.dll + ...
-│   └── plugin.py            # opcionális példa Python plugin
+│   └── bus_graph.dll + ...
 └── (futás közben: logs/, workspaces.bin, plugins.session.json)
 ```
 

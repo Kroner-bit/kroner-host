@@ -32,8 +32,7 @@ cargo test -p kroner_plugin_api --features openapi   # OpenAPI sémák
 ## Kézi E2E checklist
 
 * [ ] `cargo build --workspace` + `sync_plugins.ps1` után a host elindul.
-* [ ] A beépített 6 panelplugin betölt és megnyílik.
-* [ ] Példa Python plugin (`examples/py_plugin`) betölt és publikál.
+* [ ] A beépített 5 panelplugin betölt és megnyílik.
 * [ ] **F1–F4** váltás, átnevezés, reset (`workspaces.bin` törlés).
 * [ ] Unload/Kill a Processes panelen; nincs árva folyamat.
 * [ ] Hot reload: kód módosítás → `Reloaded` badge, panel megmarad.

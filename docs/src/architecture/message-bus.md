@@ -48,7 +48,6 @@ snapshot-intervallummal üzemelteti a kernel API-t:
 | `host.status` | kernel → `*` | általános host státusz |
 | `ui.event.<panel_id>` | host → `*` | panelinterakció (`UiEvent`) |
 | `ui.menu` | host → `*` | plugin menü kattintás (`MenuEvent`) |
-| `webview.open` | plugin → host | WebView panel nyitás kérés |
 
 ## UI események
 

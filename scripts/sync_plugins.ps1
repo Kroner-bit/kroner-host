@@ -24,7 +24,6 @@ $pluginNames = @(
     "process_explorer",
     "bus_inspector",
     "plugin_manager_ui",
-    "webview_host",
     "bus_graph"
 )
 

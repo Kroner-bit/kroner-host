@@ -5,7 +5,7 @@
 | `plugin_runner.exe not found` | csak a `host` crate lett buildelve | futtasd a `cargo build --workspace`-et, és tartsd a `plugin_runner.exe`-t a `host.exe` mellett |
 | `No working Python interpreter found` | nincs Python a PATH-ban, vagy a Microsoft Store stub aktív | telepítsd a Python 3-at (PATH-ba véve), vagy kapcsold ki a Windows *App execution aliases* alatt a `python.exe` stubot |
 | `EPERM: capability denied` (plugin, capability) | manifest `[capabilities]` szekció hiányzik/üres vagy nem tartalmazza a kért jogot | add hozzá a manifestben; hot reload után él |
-| A `rust_plugin` böngészőfülét bezártam, hogy nyitom vissza? | a Window menü csak a `UiNode` alapú paneleket listázza | a **Message Bus** panelen publikálj a `browser.open` topicra tetszőleges payloaddal (pl. `{"open": true}`) |
+| A `bus_inspector` **Publish** fülén publikálj tetszőleges topicra és payloaddal |
 | A WebView2 panel eltűnik húzás közben | tudatos villódzásgátló | lebegő ablaknál és ablakmozgatás közben a gyermek WebView2 elrejtőzik, elengedéskor visszatér |
 | „Waiting for plugin…” a tabban | a plugin session-ből visszaállt, de még nem indult el | várd meg a betöltést, vagy **Load** a Plugins panelen |
 | Hot reload nem indul | a plugin crate nem található (deployolt DLL manifest nélkül) | a log `WARN`-t ír; a plugin nincs watcholva — helyezd a crate-et a manifest mellé |

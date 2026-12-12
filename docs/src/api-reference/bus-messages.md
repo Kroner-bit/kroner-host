@@ -26,14 +26,11 @@ közösségi konvenció szerint JSON-t használnak. Ez a fejezet a
 |---|---|---|
 | `ui.event.<panel_id>` | HostUI | `UiEvent` — lásd [UiEvent](ui-events.md) |
 | `ui.menu` | HostUI | `MenuEvent {"owner", "item_id"}` |
-| `webview.open` | bármely plugin | `{"url"\|"html": .., "title": .., "panel_id"?: ..}` — a `webview_host` plugin nyitja |
 
-## Példa pluginok topicjai
-
-| Topic | Plugin | Jelentés |
-|---|---|---|
-| `demo.topic` | `py_plugin`, `rust_plugin` | bemutató üzenetek |
-| `browser.open` | `rust_plugin` | a Demo Browser WebView megnyitása |
+WebView panel nyitása nem busz-topic, hanem közvetlen API-hívás: a plugin
+manifestjében `webview = true` capability kell, majd a Rust C-API
+`support::open_webview(panel_id, title, url_or_html, is_html)` (Python
+pluginnál az `open_webview` IPC üzenet).
 
 ## Konvenciók
 
