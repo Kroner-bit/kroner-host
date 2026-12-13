@@ -22,6 +22,12 @@ pub struct Row {
     pub action: String,
     #[serde(default)]
     pub plugin_path: Option<String>,
+    /// Optional structured metadata from `register_process_meta`.
+    #[serde(default)]
+    pub label: Option<String>,
+    /// Optional grouping key from `register_process_meta`.
+    #[serde(default)]
+    pub group: Option<String>,
 }
 
 pub struct State {

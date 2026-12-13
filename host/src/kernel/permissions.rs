@@ -42,6 +42,10 @@ pub struct ManifestCapabilities {
     pub system_info: bool,
     pub clipboard: bool,
 
+    /// Reading the plugin's own `plugins/<name>.config.toml` through
+    /// `get_config` (Rust) / the `config` push message (Python).
+    pub config: bool,
+
     /// Legacy keys from the pre-Phase-4 manifests; kept so old manifests
     /// keep their grants. `filesystem = ["read:logs", "write:logs"]` maps to
     /// `fs_read` / `fs_write`, `network = [...]` maps to `network_connect`.
@@ -74,6 +78,7 @@ impl ManifestCapabilities {
             Capability::NetworkListen => !self.network_listen.is_empty(),
             Capability::SystemInfo => self.system_info,
             Capability::Clipboard => self.clipboard,
+            Capability::Config => self.config,
         }
     }
 
@@ -159,6 +164,9 @@ pub fn required_capability(msg: &RunnerMessage) -> Option<Capability> {
     match msg {
         RunnerMessage::Publish { .. } => Some(Capability::BusPublish),
         RunnerMessage::Subscribe { .. } => Some(Capability::BusSubscribe),
+        // A bus request is "publish with a reply-to envelope": the same
+        // publish capability guards it.
+        RunnerMessage::BusRequest { .. } => Some(Capability::BusPublish),
         RunnerMessage::RegisterProcess { .. } => Some(Capability::ProcessSpawn),
         RunnerMessage::UnregisterProcess { .. } => Some(Capability::ProcessSpawn),
         RunnerMessage::OpenWebview { .. } => Some(Capability::WebView),
@@ -180,6 +188,7 @@ pub fn required_capability_ipc(msg: &PythonIpcMessage) -> Option<Capability> {
     match msg {
         PythonIpcMessage::BusPublish { .. } => Some(Capability::BusPublish),
         PythonIpcMessage::BusSubscribe { .. } => Some(Capability::BusSubscribe),
+        PythonIpcMessage::BusRequest { .. } => Some(Capability::BusPublish),
         PythonIpcMessage::RegisterProcess { .. } => Some(Capability::ProcessSpawn),
         PythonIpcMessage::UnregisterProcess { .. } => Some(Capability::ProcessSpawn),
         PythonIpcMessage::OpenWebview { .. } => Some(Capability::WebView),
@@ -190,6 +199,7 @@ pub fn required_capability_ipc(msg: &PythonIpcMessage) -> Option<Capability> {
         PythonIpcMessage::UiText { .. } => Some(Capability::WebView),
         // Host -> plugin direction.
         PythonIpcMessage::BusEvent { .. } => None,
+        PythonIpcMessage::Config { .. } => None,
     }
 }
 
@@ -356,8 +366,18 @@ mod tests {
             required_capability(&RunnerMessage::RegisterProcess {
                 pid: 1,
                 name: "n".into(),
+                metadata: None,
             }),
             Some(Capability::ProcessSpawn)
+        );
+        assert_eq!(
+            required_capability(&RunnerMessage::BusRequest {
+                topic: "t".into(),
+                payload: String::new(),
+                reply_topic: "r".into(),
+                request_id: "req-1".into(),
+            }),
+            Some(Capability::BusPublish)
         );
         assert_eq!(
             required_capability(&RunnerMessage::ClosePanel { panel_id: "p".into() }),
@@ -367,6 +387,7 @@ mod tests {
             required_capability(&RunnerMessage::Load {
                 path: "p".into(),
                 capabilities: Vec::new(),
+                config: serde_json::Value::Null,
             }),
             None
         );
@@ -399,5 +420,14 @@ mod tests {
         assert!(check("demo", &[Capability::WebView], Capability::WebView));
         assert!(!check("demo", &[], Capability::WebView));
         assert!(!check("demo", &[Capability::BusPublish], Capability::WebView));
+    }
+
+    #[test]
+    fn config_capability_is_deny_by_default() {
+        // A manifest without the `config` key grants nothing new.
+        let caps = manifest("webview = true\n");
+        assert!(!caps.grants(Capability::Config));
+        let caps = manifest("webview = true\nconfig = true\n");
+        assert!(caps.grants(Capability::Config));
     }
 }

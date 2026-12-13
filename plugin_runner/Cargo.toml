@@ -1,6 +1,6 @@
 [package]
 name = "kroner_plugin_runner"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 description = "Runs a native Rust plugin DLL in its own process, isolated from the host (crash-safe plugin sandbox with localhost JSON IPC)"
 documentation = "https://docs.rs/kroner_plugin_runner"

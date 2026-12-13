@@ -53,10 +53,15 @@ pub enum Capability {
     SystemInfo,
     /// Clipboard read/write.
     Clipboard,
+
+    // Config
+    /// Reading the plugin's own `plugins/<name>.config.toml` through
+    /// `get_config` (the file is only shipped to granted plugins).
+    Config,
 }
 
 /// Every capability, in a stable order (used for manifest round-trips).
-pub const ALL_CAPABILITIES: [Capability; 13] = [
+pub const ALL_CAPABILITIES: [Capability; 14] = [
     Capability::BusPublish,
     Capability::BusSubscribe,
     Capability::WebView,
@@ -70,6 +75,7 @@ pub const ALL_CAPABILITIES: [Capability; 13] = [
     Capability::NetworkListen,
     Capability::SystemInfo,
     Capability::Clipboard,
+    Capability::Config,
 ];
 
 impl Capability {
@@ -89,6 +95,7 @@ impl Capability {
             Capability::NetworkListen => "network.listen",
             Capability::SystemInfo => "system.info",
             Capability::Clipboard => "clipboard",
+            Capability::Config => "config",
         }
     }
 
@@ -113,6 +120,7 @@ impl Capability {
             Capability::NetworkListen => "network_listen",
             Capability::SystemInfo => "system_info",
             Capability::Clipboard => "clipboard",
+            Capability::Config => "config",
         }
     }
 

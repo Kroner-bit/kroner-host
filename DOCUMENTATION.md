@@ -136,7 +136,8 @@ sequenceDiagram
     PM->>PR: RunnerMessage::Shutdown
     PR->>DLL: plugin_shutdown() (ha exportálva van)
     PR-->>PM: process exit
-    Note over PM: Ha 1500 ms után is él -> kill_process(pid)
+    Note over PM: Ha 1500 ms után is él -> kill_tree(pid) (taskkill /T: gyerekfolyamatokkal)
+    Note over PM: A plugin által regisztrált gyerek-PID-ek is leállnak (kill_children_of)
     PM->>UI: ClosePluginPanels { owner }
 ```
 
@@ -145,7 +146,13 @@ sequenceDiagram
 A Python pluginok külön OS processzként indulnak `python -u <script_path>` formában (pufferelés nélküli `stdin`/`stdout`).
 * A host induláskor automatikusan megkeresi az első működő Python értelmezőt (`python`, `py -3`, `python3`) egy valódi `print('probe_ok')` próbafuttatással, így kiszűri a Windows Store üres `python.exe` stubját (amely 9009-es kóddal azonnal kilép).
 * Két dedikált szál kezeli az I/O-t pluginonként: egy író szál továbbítja a feliratkozott `BusEvent`-eket a Python `stdin`-jére, egy olvasó szál pedig soronként feldolgozza a Python `stdout`-ról érkező JSON parancsokat (`PythonIpcMessage`).
+* A host indítás után egyszer (`config` capability birtokában) átküldi a plugin saját `plugins/<név>.config.toml` fájljának JSON-formáját (`config` üzenet, lásd [11.1](#111-pythonipcmessage-python-stdin--stdout-json-sorok)); a plugin ezt tárolja, futás közben nem frissül.
 * Ha a Python folyamat magától kilép, a host automatikusan törli a betöltött listából, leiratkoztatja a buszról és bezárja minden megnyitott paneljét.
+
+### 3.3 Gyerekfolyamatok és a spawn-környezet (kill-fa, env-whitelist)
+
+* **Kill-fa:** a plugin unloadja (vagy a folyamat-figyelőben történő leállítása) a plugin **teljes folyamatfáját** leállítja: a `Shutdown` üzenet után még élő plugin-folyamatot a host `taskkill /T /F`-szel (Windows) szünteti meg, amely a plugin által *regisztrálatlanul* spawnolt gyerekfolyamatokat is eléri; a `register_process`-szel regisztrált PID-eket pedig mindig kilövi a host, akkor is, ha maga a plugin már kilépett. A host exitkor a job object (KILL_ON_JOB_CLOSE) mindent lezár még kemény összeomlásnál is.
+* **Env-whitelist:** alapból a plugin-folyamatok a host teljes környezetét öröklik (visszafelé kompatibilis). Ha a host környezetében be van állítva a `KRONER_ENV_ALLOW_PREFIX` változó (vesszővel elválasztott prefixlista, pl. `KRONER_,MY_BRIDGE_`), akkor a spawnolt plugin-folyamatok **csak** a mindig-safe neveket (`PATH`, `TEMP`, `APPDATA`, `USERPROFILE`, …) és a megadott prefixekkel induló változókat öröklik — minden más (pl. véletlenül a hostba került titok) nem szivárog a pluginokba és onnan a worker-folyamataikba.
 
 ---
 
@@ -164,7 +171,7 @@ A Python pluginok külön OS processzként indulnak `python -u <script_path>` fo
 * A WebView panelek csak az aktív munkaterületen láthatók; munkaterület-váltáskor a többi webview automatikusan elrejtődik.
 * **Mentés:** a munkaterületek elrendezése (a fülek sorrendje, a felosztások és az aktív munkaterület) a `workspaces.bin` fájlba kerül, a `host.exe` mellé. A módosításokat legfeljebb 2 másodpercen belül, illetve kilépéskor menti. Újraindításkor ez áll vissza.
 * A plugin-panelek és a WebView-ek tabjai is bekerülnek a mentésbe. Amíg a plugin újra nem indult, a tab „Waiting for plugin…” feliratot mutat; a plugin indulása után ugyanabba a tabba kerül vissza a tartalma.
-* **Plugin-session:** a betöltött pluginek listája — capability-ikkel együtt — a `plugins.session.json` fájlba kerül (a `host.exe` mellé), és a host következő indításakor automatikusan újratöltődik. **Unload** eltávolítja a pluginot a listából; ha a plugin maga áll le (összeomlik, Kilép), a listában marad, és a következő indításkor újra elindul. (Régi, csak útvonalakat tartalmazó session fájl is beolvasható; ilyenkor a capability-k a manifestből jönnek.)
+* **Plugin-session:** a betöltött pluginek listája — capability-ikkel együtt — a `plugins.session.json` fájlba kerül (a `host.exe` mellé), és a host következő indításakor automatikusan újratöltődik. **A manifest elsődleges:** a session-ben mentett capability-készlet csak akkor érvényesül, ha a pluginnak nincs manifestje (elveszett/törölt `plugin.toml`); ha a manifest és a session szétcsúszik, a **manifest nyer** (deny by default marad), és a döntés a logba kerül — így egy patchelt `plugin.toml` a következő loadnál érvénybe lép, session-törlés nélkül. **Unload** eltávolítja a pluginot a listából; ha a plugin maga áll le (összeomlik, Kilép), a listában marad, és a következő indításkor újra elindul. (Régi, csak útvonalakat tartalmazó session fájl is beolvasható; ilyenkor a capability-k a manifestből jönnek.)
 * Windows-on a plugin-folyamatok a host folyamatához vannak kötve (job object): a host bezárásakor vagy összeomlásakor egyikük sem marad futva.
 * Az alapértelmezett elrendezéshez visszatérni a `workspaces.bin` törlésével lehet; a pluginek automatikus indítását a `plugins.session.json` törlésével lehet kikapcsolni (a program újraindítás után újra létrehozza őket).
 * **Átrendezés:** A fülek áthúzhatók, feloszthatók (`split`), és a natív `egui` panelek külön lebegő ablakba is kihúzhatók. (A `WebView2` panelek a főablak HWND gyermekablakai, ezért ezeknél `allowed_in_windows = false`, azaz a főablakon belül dokkolva maradnak.)
@@ -229,8 +236,9 @@ flowchart LR
 
 #### Processes (Folyamatfigyelő)
 * Külön háttérszál frissíti másodpercenként a `sysinfo` adatokat (így egy lassú OS-szintű folyamatlekérdezés sem akasztja meg a UI-t; `300 ms` feletti frissítésnél `WARN` napló születik).
-* Oszlopok: `PID`, `Name`, `Parent` (`System`, `Host`, vagy a regisztráló plugin neve), `CPU %`, `RAM (KB)`, `Status`, és akció-gomb.
-* **Akció:** a plugin-folyamatoknál (Python és Rust `plugin_runner.exe`) **Unload** (rendes leállítás: `plugin_shutdown`, feliratkozások törlése, panelek bezárása), minden más folyamatnál **Kill**. A `Host Kernel` saját sora akció nélkül jelenik meg.
+* Oszlopok: `PID`, `Name`, `Parent` (`System`, `Host`, vagy a regisztráló plugin neve), `Label`, `Group` (opcionális `register_process_meta` metadata), `CPU %`, `RAM (KB)`, `Status`, és akció-gomb.
+* **Szűrés:** a szűrőmező a `Name`, `Parent`, `Label` és `Group` mezőkre illeszkedik — a `Group`-ba írt run-id-val egy futás összes worker-folyamata együtt szűrhető.
+* **Akció:** a plugin-folyamatoknál (Python és Rust `plugin_runner.exe`) **Unload** (rendes leállítás: `plugin_shutdown`, feliratkozások törlése, panelek bezárása; a plugin spawnolt gyerekfolyamataival együtt, lásd [3.3](#33-gyerekfolyamatok-és-a-spawn-környezet-kill-fa-env-whitelist)), minden más folyamatnál **Kill**. A `Host Kernel` saját sora akció nélkül jelenik meg.
 * Mivel minden Rust plugin külön folyamat, a CPU- és RAM-értékek a plugin saját értékei, nem a hosté.
 
 #### Message Bus
@@ -367,7 +375,10 @@ kroner_plugin_api = { version = "1.0.0", path = "../../plugin_api" }
 | `publish` | `(ctx, sender, topic, payload_ptr, payload_len)` — Üzenet küldése a buszra (tetszőleges bájtsorozat). |
 | `subscribe` | `(ctx, topic, callback, user_data)` — Callback regisztrálása egy adott topicra. |
 | `register_process` | `(ctx, pid, name, parent_plugin)` — Saját alfolyamat regisztrálása a `Processes` panelbe. |
+| `register_process_meta` | `(ctx, pid, name, parent_plugin, metadata_json)` — Ugyanaz, opcionális strukturált metadata-val (`ProcessMeta` JSON: `{"label": .., "group": ..}`), amely a `Processes` panelben megjelenik és szűrhető. `metadata_json` lehet `NULL`. |
 | `unregister_process` | `(ctx, pid)` — Alfolyamat eltávolítása a figyelőből. |
+| `bus_request` | `(ctx, topic, payload, payload_len, reply_topic, request_id)` — Request/reply a buszon (aszinkron): a host envelope-be csomagolva publikálja a kérést a `topic`-ra; a válasz normál publish a `reply_topic`-ra, amire a plugin külön feliratkozik. Részletek lejjebb. |
+| `get_config` | `(ctx, key, buf, buf_len) -> usize` — Érték olvasása a plugin saját `plugins/<név>.config.toml`-jából. Két fázis: `buf == NULL` esetén a visszaadott érték a szükséges méret; sikeres írásnál a írt bájtok száma; hiányzó kulcs/denied capability esetén `0`. Részletek lejjebb. |
 | `open_webview_panel` | `(ctx, panel_id, title, url_or_html, is_html)` — WebView2 panel nyitása URL-lel (`false`) vagy HTML-lel (`true`). |
 | `render_panel` | `(ctx, panel_id, title, ui_json)` — Natív `UiNode` panel létrehozása/frissítése JSON stringből. |
 | `close_panel` | `(ctx, panel_id)` — Adott `panel_id`-jú natív vagy WebView panel bezárása. |
@@ -388,8 +399,9 @@ A host **capability-alapú jogosultságrendszert** használ: minden megvédett `
 | `bus.subscribe` | `bus_subscribe` (topiklista) | `subscribe` |
 | `webview` | `webview = true` | `open_webview_panel`, `render_panel` |
 | `menu.item` | `menu_item = true` | `register_menu_item` |
-| `process.spawn` | `process_spawn = true` | `register_process`, `unregister_process` |
+| `process.spawn` | `process_spawn = true` | `register_process`, `register_process_meta`, `unregister_process` |
 | `process.kill` | `process_kill = true` | (foglalt: későbbi kill API) |
+| `config` | `config = true` | `get_config` (a konfigfájl csak capability birtokában kerül a plugin-folyamatba) |
 | `fs.read` / `fs.write` | `fs_read` / `fs_write` (sandbox gyökerek) | (foglalt: későbbi fájl API) |
 | `network.connect` / `network.listen` | `network_connect` / `network_listen` | (foglalt: későbbi hálózati API) |
 | `notification` | `notification = true` | (foglalt: későbbi toast API) |
@@ -412,6 +424,59 @@ A plugin a `register_menu_item` hívással (Rust) vagy a `menu_item` üzenettel 
 * Ha a bejegyzéshez `panel_id` tartozik, a host kattintáskor megnyitja/fókuszba teszi a plugin adott paneljét.
 * A host minden kattintást közzétesz a **`ui.menu`** topikon, `{"owner": "<plugin>", "item_id": "<id>"}` payloadtal. A plugin feliratkozhat rá, és tetszőleges műveletet végezhet (például megnyit egy WebView-ablakot, vagy újrarajzolja a paneljét).
 * A bejegyzések a plugin futásáig élnek: unloadnál vagy a plugin folyamatának kilépésekor törlődnek. Újraindításkor a plugin ismét regisztrálja őket.
+
+#### Plugin-konfigurációs fájl (`plugins/<név>.config.toml` + `get_config`)
+
+A host pluginonként konfigfájlt olvas: a plugin fájlja mellett (deployed esetén a `plugins/` mappában) lévő **`<plugin_név>.config.toml`**-t (TOML). Olvasása capability-hez kötött: a manifest `[capabilities]` szekciójában `config = true` kell. A host betöltéskor beolvassa a fájlt, és (capability birtokában) a JSON-formáját átadja a plugin-folyamatnak; az API ebből a helyi snapshotból olvas, host round-trip nélkül. Hiányzó fájl = nincs konfig; hibás fájl figyelmeztetéssel eldobódik (soha nem állítja le a loadot). Futtatás közben a snapshot nem frissül.
+
+```toml
+# plugins/my_plugin.config.toml
+retries = 3
+ratio = 0.5
+
+[mt5]
+server = "Deriv-Demo"
+terminals = ["C:/MT5"]
+```
+
+```rust
+// A `[mt5] server` értéke JSON-ként: "Deriv-Demo"
+if let Some(value) = kroner_plugin_api::support::get_config("mt5.server") {
+    let server = value.as_str().unwrap_or("default");
+}
+// Teljes dokumentum, két fázissal:
+let raw = kroner_plugin_api::support::get_config_raw("").unwrap();
+```
+
+A `support` réteg `get_config_raw` / `get_config` / `get_config_string` segédfüggvényeket kínál. A konfiguráció a `KRONER_*` env-változós paraméterátadás (path-gyökerek, kapcsolati paramok, titkok) host-oldali helyettesítője: az adat nem a folyamatkörnyezetben, hanem a plugin saját fájljában él.
+
+#### Busz request/reply (`bus_request`)
+
+A pubsub mellé korrelált request/reply is van. A `bus_request(topic, payload, reply_topic)` a kérést **envelope-ba** csomagolva publikálja a `topic`-ra:
+
+```json
+{"reply_to": "catalog.reply", "request_id": "req-0001", "payload_b64": "eyJwYWdlIjoxfQ=="}
+```
+
+* A válaszoló fél a `topic`-ra iratkozik fel a szokott módon, és a beérkező payloadot a `kroner_plugin_api::decode_bus_request`-sel bontja ki (`reply_to`, `request_id`, eredeti `payload` bájtok); sima (non-envelope) payloadokra `None`-t ad, így a régi parse-pálya változatlanul működik. A választ normál publish-ként a `reply_to` topicra küldi.
+* A kérdező a választ a `reply_topic`-on kapja — erre külön fel kell iratkozni. Több párhuzamos kérésnél a válaszoló visszatükrözheti a `request_id`-t (a `next_request_id()` processz-szinten egyedi azonosítót ad).
+* A hívás **aszinkron**: a runner csak továbbítja a kérést, a host nem vár választ. Capability: `bus.publish` (a meglévő `publish`/`subscribe` változatlan maradt).
+* A `support` réteg `bus_request(topic, &payload, reply_topic) -> Option<String>` (JSON) és `bus_request_raw` (nyers bájtok) formában hívja.
+
+#### Folyamat-metadata (`register_process_meta`)
+
+A `register_process` mellé érkezett a `register_process_meta(pid, name, Option<&ProcessMeta>)`:
+
+```rust
+use kroner_plugin_api::{support, ProcessMeta};
+support::register_process_meta(worker_pid, "optimizer_worker", Some(&ProcessMeta {
+    label: Some("run 42 - window 3".into()),
+    group: Some("run-42".into()),
+}));
+```
+
+* A `Processes` panelben a `LABEL` / `GROUP` oszlopok mutatják, a szűrő mindkettőre illeszkedik (pl. `run-42` beírásával egy futás összes worker-folyamata együtt látszik).
+* A `parent_plugin` mindig a regisztráló plugin neve (a host automatikusan kitölti), és unloadnál a plugin **minden regisztrált gyerekfolyamata leáll** (lásd [3.3](#33-gyerekfolyamatok-és-a-spawn-környezet-kill-fa-env-whitelist)). Újraindításkor a plugin ismét regisztrálja őket.
 
 ### 6.4 Minimális Rust plugin példa
 
@@ -481,7 +546,10 @@ A Python plugin egy közönséges `.py` fájl a `plugins/` mappában. Nem igény
 
 * **Indítás:** `python -u <script.py>` (`-u` = unbuffered stdout/stderr).
 * **Kimenet (`stdout`):** Minden sor pontosan **egy** érvényes JSON objektum legyen (`\n` + `flush()`). Nem-JSON sorok figyelmeztetésként (`WARN`) naplózódnak.
-* **Bemenet (`stdin`):** A feliratkozott topicok üzenetei soronkénti JSON objektumként (`type: "bus_event"`) érkeznek.
+* **Bemenet (`stdin`):** A feliratkozott topicok üzenetei soronkénti JSON objektumként (`type: "bus_event"`) érkeznek. Emellett a host indításkor egyszer átküldi a plugin saját konfigját is (`type: "config"`, lásd [11.1](#111-pythonipcmessage-python-stdin--stdout-json-sorok)) — `config = true` capability-vel.
+* **Konfig:** a `config` üzenetben kapott dokumentumból a plugin dolgozhat (pl. `cfg["mt5"]["server"]`); a `KRONER_*` env-változós paraméterátadás helyettesítője.
+* **Request/reply:** a `bus_request` üzenettel (`type: "bus_request"`, `topic`, `payload`, `reply_topic`) a host a kérést envelope-be csomagolva publikálja; a válasz a `reply_topic`-on (arra `bus_subscribe` kell) érkezik normál `bus_event`-ként. A válaszoló oldal a `payload_b64` mezőt base64-dekódolva éri el az eredeti payloadot.
+* **Folyamat-metadata:** a `register_process` üzenet opcionális `metadata` mezőt is fogad: `{"pid": 123, "name": "worker", "metadata": {"label": "run 42", "group": "run-42"}}`.
 
 ### 7.1 Teljes minimális Python sablon (interaktív UI + busz)
 
@@ -662,7 +730,8 @@ flowchart LR
 | :--- | :--- | :--- |
 | Python → Host | `bus_publish` | `topic: string`, `payload: any (JSON)` |
 | Python → Host | `bus_subscribe` | `topic: string` |
-| Python → Host | `register_process` | `pid: u32`, `name: string` |
+| Python → Host | `bus_request` | `topic: string`, `payload: any (JSON)`, `reply_topic: string` — a host envelope-be csomagolva publikálja; a válasz a `reply_topic`-ra érkezik |
+| Python → Host | `register_process` | `pid: u32`, `name: string`, `metadata?: { label?: string, group?: string }` |
 | Python → Host | `unregister_process` | `pid: u32` |
 | Python → Host | `open_webview` | `panel_id: string`, `title: string`, `url_or_html: string`, `is_html: bool` |
 | Python → Host | `ui_render` | `panel_id: string`, `title: string`, `root: UiNode` |
@@ -670,18 +739,20 @@ flowchart LR
 | Python → Host | `menu_item` | `item_id: string`, `label: string`, `panel_id: string` (üres is lehet) |
 | Python → Host | `ui_text` | `panel_id: string`, `text: string` *(legacy)* |
 | Host → Python | `bus_event` | `sender: string`, `topic: string`, `payload: any (JSON)` |
+| Host → Python | `config` | `doc: any (JSON)` — a plugin parsed `<név>.config.toml`-ja, indításkor egyszer (`config` capability birtokában) |
 
 ### 11.2 `RunnerMessage` (Host ↔ `plugin_runner.exe` localhost TCP, JSON sorok)
 
 | Irány | `type` | Mezők |
 | :--- | :--- | :--- |
-| Host → Runner | `load` | `path: string` |
+| Host → Runner | `load` | `path: string`, `capabilities: [string]`, `config: any (JSON)` — a plugin parsed configja (`config` capability birtokában; hiányzó fájl/nincs capability esetén `null`) |
 | Host → Runner | `bus_event` | `sender: string`, `topic: string`, `payload: string (base64)` |
 | Host → Runner | `shutdown` | — |
 | Runner → Host | `loaded` | `code: i32` (`0` = siker) |
 | Runner → Host | `publish` | `topic: string`, `payload: string (base64)` |
 | Runner → Host | `subscribe` | `topic: string` |
-| Runner → Host | `register_process` | `pid: u32`, `name: string` |
+| Runner → Host | `bus_request` | `topic: string`, `payload: string (base64)`, `reply_topic: string`, `request_id: string` — a host envelope-be csomagolva publikálja a `topic`-ra |
+| Runner → Host | `register_process` | `pid: u32`, `name: string`, `metadata?: { label?: string, group?: string }` |
 | Runner → Host | `unregister_process` | `pid: u32` |
 | Runner → Host | `open_webview` | `panel_id: string`, `title: string`, `url_or_html: string`, `is_html: bool` |
 | Runner → Host | `render_panel` | `panel_id: string`, `title: string`, `root: UiNode` |

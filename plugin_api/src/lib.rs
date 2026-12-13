@@ -93,6 +93,61 @@ pub struct HostApi {
         ctx: *mut std::ffi::c_void,
         capability: *const c_char,
     ) -> bool,
+
+    /// Register a spawned process with optional structured metadata
+    /// (`label` / `group`, JSON-serialised [`ProcessMeta`] or NULL).
+    /// The host attributes the process to this plugin and shows the metadata
+    /// in the Process Monitor. Requires the `process.spawn` capability.
+    ///
+    /// Appended after the original fields: plugins compiled against an older
+    /// `plugin_api` only ever touch the prefix they know, so the layout stays
+    /// ABI-compatible in both directions (the runner always ships together
+    /// with the `plugin_api` version it was built from).
+    pub register_process_meta: extern "C" fn(
+        ctx: *mut std::ffi::c_void,
+        pid: u32,
+        name: *const c_char,
+        parent_plugin: *const c_char,
+        metadata_json: *const c_char,
+    ),
+
+    /// Read a value from the plugin's own config file
+    /// (`plugins/<name>.config.toml`). Requires the `config` capability.
+    ///
+    /// `key` is a dotted TOML path (`""` = the whole document, `"mt5.server"`
+    /// = the value at `[mt5] server = ...`). The JSON-serialised value is
+    /// written to `buf` (at most `buf_len` bytes).
+    ///
+    /// Return value:
+    /// * `buf == NULL` or `buf_len == 0`: the number of bytes the value needs
+    ///   (call again with a buffer of that size), `0` when the key is missing
+    ///   or the capability is denied;
+    /// * `buf_len` too small: the number of bytes needed (nothing is written);
+    /// * success: the number of bytes written.
+    pub get_config: extern "C" fn(
+        ctx: *mut std::ffi::c_void,
+        key: *const c_char,
+        buf: *mut u8,
+        buf_len: usize,
+    ) -> usize,
+
+    /// Publish a request on `topic` and ask for the reply on `reply_topic`.
+    /// The host wraps `payload` into a bus request envelope (see
+    /// [`encode_bus_request`]) and publishes it on `topic` on this plugin's
+    /// behalf; the reply is a normal publish on `reply_topic`, which the
+    /// plugin should `subscribe` to as well. Asynchronous: the call returns
+    /// immediately, no reply is awaited. Requires the `bus.publish`
+    /// capability; `request_id` is an opaque correlation id the plugin
+    /// generates (e.g. [`next_request_id`]) and receives back when
+    /// unwrapping requests.
+    pub bus_request: extern "C" fn(
+        ctx: *mut std::ffi::c_void,
+        topic: *const c_char,
+        payload: *const u8,
+        payload_len: usize,
+        reply_topic: *const c_char,
+        request_id: *const c_char,
+    ),
 }
 
 /// Entry point signature that every native Rust plugin DLL/SO must export as `plugin_init`.
@@ -111,6 +166,127 @@ pub const UI_EVENT_TOPIC_PREFIX: &str = "ui.event.";
 
 /// Bus topic of plugin menu clicks. Payload: `{"owner": .., "item_id": ..}`.
 pub const MENU_TOPIC: &str = "ui.menu";
+
+/// Optional structured metadata of a registered process (see
+/// [`HostApi::register_process_meta`]). Both fields are optional and free
+/// text; the Process Monitor shows and filters on them.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct ProcessMeta {
+    /// Free-form label, e.g. `"run 42 - window 3"` or `"phase: ingest"`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Grouping key, e.g. the run id or `"optimizer"`. Processes of the same
+    /// group can be filtered together in the Process Monitor.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+}
+
+impl ProcessMeta {
+    /// Metadata with only a label.
+    pub fn label(label: impl Into<String>) -> Self {
+        Self {
+            label: Some(label.into()),
+            group: None,
+        }
+    }
+
+    /// Metadata with only a group key.
+    pub fn group(group: impl Into<String>) -> Self {
+        Self {
+            label: None,
+            group: Some(group.into()),
+        }
+    }
+
+    /// Serialises the metadata to JSON (or `None` when there is nothing to
+    /// send). Used by the [`HostApi::register_process_meta`] wrapper.
+    pub fn to_json(&self) -> Option<String> {
+        if self.label.is_none() && self.group.is_none() {
+            return None;
+        }
+        serde_json::to_string(self).ok()
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Bus request / reply (bus.request)
+// ---------------------------------------------------------------------------
+
+/// Request/reply over the existing publish/subscribe bus.
+///
+/// `bus_request(topic, payload, reply_topic)` publishes an envelope on
+/// `topic`; the responder (who subscribed to `topic` as usual) unwraps it
+/// with [`decode_bus_request`], does its work and publishes the reply as a
+/// normal message on `reply_to`. The plain pubsub semantics are unchanged:
+/// non-envelope payloads keep flowing as before, and responders that do not
+/// care about requests keep working.
+///
+/// The envelope payload is JSON: `{"reply_to": .., "request_id": ..,
+/// "payload_b64": ..}` (the original bytes base64-encoded, so any payload
+/// works). `request_id` lets a requester that fires several concurrent
+/// requests match replies if the responder echoes it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+pub struct BusRequestEnvelope {
+    /// Topic the reply should be published on.
+    pub reply_to: String,
+    /// Opaque correlation id generated by the requester.
+    pub request_id: String,
+    /// The original request payload, base64-encoded.
+    pub payload_b64: String,
+}
+
+/// A decoded bus request, as the responder sees it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct BusRequest {
+    /// Topic the reply should be published on.
+    pub reply_to: String,
+    /// Opaque correlation id generated by the requester.
+    pub request_id: String,
+    /// The original request payload bytes.
+    pub payload: Vec<u8>,
+}
+
+/// Builds the envelope payload a `bus_request` publishes on the request
+/// topic. Used by the host (which owns the envelope format) when it turns a
+/// `BusRequest` runner/IPC message into a bus publish.
+pub fn encode_bus_request(reply_to: &str, request_id: &str, payload: &[u8]) -> Vec<u8> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let envelope = BusRequestEnvelope {
+        reply_to: reply_to.to_string(),
+        request_id: request_id.to_string(),
+        payload_b64: STANDARD.encode(payload),
+    };
+    serde_json::to_vec(&envelope).unwrap_or_default()
+}
+
+/// Unwraps a bus payload published by [`encode_bus_request`]. Returns `None`
+/// for ordinary (non-envelope) payloads, so responders can simply try this
+/// and fall back to their legacy parsing.
+pub fn decode_bus_request(bytes: &[u8]) -> Option<BusRequest> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let envelope: BusRequestEnvelope = serde_json::from_slice(bytes).ok()?;
+    let payload = STANDARD.decode(envelope.payload_b64).ok()?;
+    Some(BusRequest {
+        reply_to: envelope.reply_to,
+        request_id: envelope.request_id,
+        payload,
+    })
+}
+
+/// Process-unique request id for [`encode_bus_request`] (monotonic counter
+/// plus the current time, so ids from restarted processes never collide).
+pub fn next_request_id() -> String {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static COUNTER: AtomicU64 = AtomicU64::new(0);
+    let n = COUNTER.fetch_add(1, Ordering::Relaxed) + 1;
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos() as u64)
+        .unwrap_or(0);
+    format!("req-{nanos:016x}-{n:04x}")
+}
 
 /// A menu entry a plugin adds to the host's Window menu.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -500,6 +676,17 @@ pub enum PythonIpcMessage {
     BusSubscribe {
         topic: String,
     },
+    /// Publish a request on `topic` and ask for the reply on `reply_topic`.
+    /// The host wraps `payload` into a bus request envelope (see
+    /// [`encode_bus_request`]); the reply itself is a normal publish on
+    /// `reply_topic`, which the plugin should `bus_subscribe` to as well.
+    /// Requires the `bus.publish` capability.
+    BusRequest {
+        topic: String,
+        #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+        payload: serde_json::Value,
+        reply_topic: String,
+    },
     BusEvent {
         sender: String,
         topic: String,
@@ -509,6 +696,9 @@ pub enum PythonIpcMessage {
     RegisterProcess {
         pid: u32,
         name: String,
+        /// Optional structured metadata shown in the Process Monitor.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metadata: Option<ProcessMeta>,
     },
     UnregisterProcess {
         pid: u32,
@@ -541,6 +731,15 @@ pub enum PythonIpcMessage {
         panel_id: String,
         text: String,
     },
+    /// Host → plugin, sent once right after the plugin process starts: the
+    /// plugin's parsed `plugins/<name>.config.toml` as JSON. Only sent when
+    /// the plugin holds the `config` capability; absent (or `null`) doc means
+    /// no config file. The Python side should store this snapshot; it is not
+    /// refreshed while the plugin runs.
+    Config {
+        #[cfg_attr(feature = "openapi", schema(value_type = Object))]
+        doc: serde_json::Value,
+    },
 }
 
 // ---------------------------------------------------------------------------
@@ -571,11 +770,16 @@ pub enum RunnerMessage {
     /// Load the plugin DLL at `path` and call its `plugin_init`.
     /// `capabilities` are the capabilities the host granted to this plugin
     /// (parsed from its `plugin.toml`); a missing capability denies the
-    /// matching `HostApi` calls (deny by default).
+    /// matching `HostApi` calls (deny by default). `config` is the plugin's
+    /// parsed `plugins/<name>.config.toml` as JSON (null when missing or when
+    /// the `config` capability is not granted) — `get_config` reads it
+    /// locally, without a host round-trip.
     Load {
         path: String,
         #[serde(default)]
         capabilities: Vec<Capability>,
+        #[serde(default)]
+        config: serde_json::Value,
     },
     /// A bus event on a topic this plugin subscribed to.
     BusEvent {
@@ -591,7 +795,24 @@ pub enum RunnerMessage {
     Loaded { code: i32 },
     Publish { topic: String, payload: String },
     Subscribe { topic: String },
-    RegisterProcess { pid: u32, name: String },
+    /// Publish a bus request envelope on `topic` (the reply goes to
+    /// `reply_topic`, a topic the plugin subscribes to separately).
+    /// Requires the `bus.publish` capability.
+    BusRequest {
+        topic: String,
+        /// Raw request payload, base64-encoded (see [`encode_payload`]).
+        payload: String,
+        reply_topic: String,
+        /// Correlation id generated by the plugin (see [`next_request_id`]).
+        request_id: String,
+    },
+    RegisterProcess {
+        pid: u32,
+        name: String,
+        /// Optional structured metadata shown in the Process Monitor.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        metadata: Option<ProcessMeta>,
+    },
     UnregisterProcess { pid: u32 },
     OpenWebview {
         panel_id: String,
@@ -645,6 +866,69 @@ mod tests {
         let back: UiNode = serde_json::from_str(&serde_json::to_string(&graph).unwrap()).unwrap();
         assert_eq!(back, graph);
     }
+
+    #[test]
+    fn process_meta_serialises_only_filled_fields() {
+        assert_eq!(
+            serde_json::to_string(&ProcessMeta::label("run 42")).unwrap(),
+            r#"{"label":"run 42"}"#
+        );
+        assert_eq!(
+            serde_json::to_string(&ProcessMeta::group("optimizer")).unwrap(),
+            r#"{"group":"optimizer"}"#
+        );
+        let both = ProcessMeta {
+            label: Some("phase: ingest".into()),
+            group: Some("run-42".into()),
+        };
+        assert_eq!(
+            serde_json::to_string(&both).unwrap(),
+            r#"{"label":"phase: ingest","group":"run-42"}"#
+        );
+        // Old readers (no metadata field) and new readers both parse.
+        let back: Option<ProcessMeta> = serde_json::from_str(r#"{"label":"x"}"#).unwrap();
+        assert_eq!(back, Some(ProcessMeta::label("x")));
+        // Empty metadata serialises to nothing (no API call needed).
+        assert_eq!(ProcessMeta::default().to_json(), None);
+    }
+
+    #[test]
+    fn bus_request_envelope_round_trip() {
+        let payload = br#"{"run_id": 42, "params": [1, 2, 3]}"#;
+        let bytes = encode_bus_request("catalog.reply", "req-1", payload);
+        let req = decode_bus_request(&bytes).expect("envelope must decode");
+        assert_eq!(req.reply_to, "catalog.reply");
+        assert_eq!(req.request_id, "req-1");
+        assert_eq!(req.payload, payload.to_vec());
+
+        // Binary payloads survive the base64 detour too.
+        let binary: Vec<u8> = (0..=255u8).collect();
+        let req = decode_bus_request(&encode_bus_request("t", "r", &binary)).unwrap();
+        assert_eq!(req.payload, binary);
+    }
+
+    #[test]
+    fn ordinary_payloads_are_not_bus_requests() {
+        assert!(decode_bus_request(br#"{"run_id": 42}"#).is_none());
+        assert!(decode_bus_request(b"plain text").is_none());
+        assert!(decode_bus_request(&[]).is_none());
+        // A JSON object that merely has a field of the same name is not an
+        // envelope: every envelope field is required and payload_b64 must be
+        // valid base64.
+        assert!(decode_bus_request(br#"{"reply_to":"t"}"#).is_none());
+        assert!(decode_bus_request(
+            br#"{"reply_to":"t","request_id":"r","payload_b64":"!!not base64!!"}"#
+        )
+        .is_none());
+    }
+
+    #[test]
+    fn request_ids_are_unique() {
+        let a = next_request_id();
+        let b = next_request_id();
+        assert_ne!(a, b);
+        assert!(a.starts_with("req-"));
+    }
 }
 
 // ---------------------------------------------------------------------------
@@ -654,9 +938,11 @@ mod tests {
 /// Convenience layer for native Rust plugins: stores the [`HostApi`] pointer
 /// received in `plugin_init` and exposes safe, string-based wrappers for every
 /// host call, plus a `render_loop` helper for re-rendering a panel when state
-/// changes. Purely additive - the C ABI itself is unchanged.
+/// changes. Purely additive: new functions are appended to the *end* of the
+/// C ABI struct, so plugins compiled against an older `plugin_api` keep
+/// working unchanged.
 pub mod support {
-    use super::{HostApi, UiEvent, UiNode};
+    use super::{HostApi, ProcessMeta, UiEvent, UiNode, next_request_id};
     use std::ffi::{c_char, c_void, CStr, CString};
     use std::sync::atomic::{AtomicPtr, Ordering};
     use std::time::Duration;
@@ -793,9 +1079,105 @@ pub mod support {
         });
     }
 
+    /// Registers a spawned process with optional structured metadata
+    /// (`label` / `group`) shown and filterable in the Process Monitor.
+    /// Same as [`register_process`] when `metadata` is `None` or empty.
+    pub fn register_process_meta(pid: u32, name: &str, metadata: Option<&ProcessMeta>) {
+        let Some(name) = cstring(name) else { return };
+        let json = metadata.and_then(|m| m.to_json());
+        with(|api| {
+            let json_c = json.as_ref().and_then(|j| cstring(j));
+            let json_ptr = json_c.as_ref().map_or(std::ptr::null(), |j| j.as_ptr());
+            (api.register_process_meta)(
+                api.host_ctx,
+                pid,
+                name.as_ptr(),
+                std::ptr::null(),
+                json_ptr,
+            );
+        });
+    }
+
     /// Unregisters a process from the host's Process Monitor.
     pub fn unregister_process(pid: u32) {
         with(|api| (api.unregister_process)(api.host_ctx, pid));
+    }
+
+    /// Publishes a request on `topic` and asks for the reply on
+    /// `reply_topic`. The reply arrives as a normal bus event there — the
+    /// caller should `subscribe` to `reply_topic` first. Returns the
+    /// correlation id the responder sees in the request envelope, or `None`
+    /// when the call was denied (no `bus.publish` capability).
+    pub fn bus_request_raw(topic: &str, payload: &[u8], reply_topic: &str) -> Option<String> {
+        let request_id = next_request_id();
+        let (Some(topic), Some(reply_topic), Some(request_id)) = (
+            cstring(topic),
+            cstring(reply_topic),
+            cstring(&request_id),
+        ) else {
+            return None;
+        };
+        let sent = with(|api| -> bool {
+            (api.bus_request)(
+                api.host_ctx,
+                topic.as_ptr(),
+                payload.as_ptr(),
+                payload.len(),
+                reply_topic.as_ptr(),
+                request_id.as_ptr(),
+            );
+            true
+        });
+        sent.map(|_| request_id.to_string_lossy().into_owned())
+    }
+
+    /// Like [`bus_request_raw`], but serialises `payload` to JSON first.
+    pub fn bus_request<T: serde::Serialize>(
+        topic: &str,
+        payload: &T,
+        reply_topic: &str,
+    ) -> Option<String> {
+        let Ok(bytes) = serde_json::to_vec(payload) else {
+            return None;
+        };
+        bus_request_raw(topic, &bytes, reply_topic)
+    }
+
+    /// Reads a value from the plugin's own config file
+    /// (`plugins/<name>.config.toml`) as raw JSON bytes. `None` when the
+    /// capability is denied, the key does not exist, or the host API is not
+    /// available. `key` is a dotted TOML path; `""` is the whole document.
+    pub fn get_config_raw(key: &str) -> Option<Vec<u8>> {
+        let Some(key) = cstring(key) else { return None };
+        with(|api| {
+            // Phase 1: ask for the required size.
+            let needed = (api.get_config)(api.host_ctx, key.as_ptr(), std::ptr::null_mut(), 0);
+            if needed == 0 {
+                return None;
+            }
+            let mut buf = vec![0u8; needed];
+            // Phase 2: read into the buffer.
+            let written = (api.get_config)(api.host_ctx, key.as_ptr(), buf.as_mut_ptr(), buf.len());
+            if written == 0 || written > needed {
+                return None;
+            }
+            buf.truncate(written);
+            Some(buf)
+        })
+        .flatten()
+    }
+
+    /// Reads a config value as a [`serde_json::Value`].
+    pub fn get_config(key: &str) -> Option<serde_json::Value> {
+        let bytes = get_config_raw(key)?;
+        serde_json::from_slice(&bytes).ok()
+    }
+
+    /// Reads a config value as a string (`""` key is the whole document,
+    /// serialised as JSON).
+    pub fn get_config_string(key: &str) -> Option<String> {
+        let bytes = get_config_raw(key)?;
+        String::from_utf8(bytes).ok()
     }
 
     /// Closes a panel previously opened by this plugin.

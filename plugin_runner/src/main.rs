@@ -15,8 +15,8 @@
 
 use libloading::Library;
 use kroner_plugin_api::{
-    decode_payload, encode_payload, Capability, HostApi, PluginInitFn, PluginShutdownFn, RunnerMessage,
-    UiNode,
+    decode_payload, encode_payload, Capability, HostApi, PluginInitFn, PluginShutdownFn,
+    ProcessMeta, RunnerMessage, UiNode,
 };
 use std::ffi::{c_char, c_void, CStr, CString};
 use std::io::{BufRead, BufReader, Write};
@@ -31,12 +31,16 @@ struct Subscription {
     user_data: usize,
 }
 
-static WRITER: OnceLock<Mutex<TcpStream>> = OnceLock::new();
+static WRITER: Mutex<Option<TcpStream>> = Mutex::new(None);
 static SUBS: Mutex<Vec<Subscription>> = Mutex::new(Vec::new());
 /// Capabilities the host granted this plugin (sent with the `Load` message).
 /// Deny by default: empty before `Load`, and a capability not in the set
 /// makes every gated `HostApi` call fail with EPERM.
 static CAPABILITIES: Mutex<Vec<Capability>> = Mutex::new(Vec::new());
+/// The plugin's parsed `plugins/<name>.config.toml` (sent with the `Load`
+/// message when the `config` capability is granted). `get_config` reads it
+/// locally, without a host round-trip.
+static CONFIG: Mutex<serde_json::Value> = Mutex::new(serde_json::Value::Null);
 /// This plugin's name (the stem of its DLL path), for the denial log lines.
 static PLUGIN_NAME: OnceLock<String> = OnceLock::new();
 
@@ -68,9 +72,9 @@ fn guard<R>(capability: Capability, f: impl FnOnce() -> R) -> Option<R> {
 }
 
 fn send(msg: &RunnerMessage) {
-    let Some(writer) = WRITER.get() else { return };
+    let mut writer = WRITER.lock().unwrap_or_else(|e| e.into_inner());
+    let Some(stream) = writer.as_mut() else { return };
     let Ok(line) = serde_json::to_string(msg) else { return };
-    let mut stream = writer.lock().unwrap_or_else(|e| e.into_inner());
     let _ = writeln!(stream, "{line}");
     let _ = stream.flush();
 }
@@ -129,13 +133,59 @@ extern "C" fn c_register_process(
 ) {
     let Some(name) = cstr(name) else { return };
     guard(Capability::ProcessSpawn, || {
-        send(&RunnerMessage::RegisterProcess { pid, name });
+        send(&RunnerMessage::RegisterProcess { pid, name, metadata: None });
+    });
+}
+
+extern "C" fn c_register_process_meta(
+    _ctx: *mut c_void,
+    pid: u32,
+    name: *const c_char,
+    _parent_plugin: *const c_char,
+    metadata_json: *const c_char,
+) {
+    let Some(name) = cstr(name) else { return };
+    let metadata = cstr(metadata_json)
+        .and_then(|json| serde_json::from_str::<ProcessMeta>(&json).ok());
+    guard(Capability::ProcessSpawn, || {
+        send(&RunnerMessage::RegisterProcess { pid, name, metadata });
     });
 }
 
 extern "C" fn c_unregister_process(_ctx: *mut c_void, pid: u32) {
     guard(Capability::ProcessSpawn, || {
         send(&RunnerMessage::UnregisterProcess { pid });
+    });
+}
+
+/// Publishes a request envelope on `topic` on the plugin's behalf; the
+/// reply is a normal publish on `reply_topic` (the plugin subscribes to it
+/// itself). Asynchronous: this only queues the message to the host.
+extern "C" fn c_bus_request(
+    _ctx: *mut c_void,
+    topic: *const c_char,
+    payload: *const u8,
+    payload_len: usize,
+    reply_topic: *const c_char,
+    request_id: *const c_char,
+) {
+    let (Some(topic), Some(reply_topic), Some(request_id)) =
+        (cstr(topic), cstr(reply_topic), cstr(request_id))
+    else {
+        return;
+    };
+    let data = if payload.is_null() || payload_len == 0 {
+        Vec::new()
+    } else {
+        unsafe { std::slice::from_raw_parts(payload, payload_len) }.to_vec()
+    };
+    guard(Capability::BusPublish, || {
+        send(&RunnerMessage::BusRequest {
+            topic,
+            payload: encode_payload(&data),
+            reply_topic,
+            request_id,
+        });
     });
 }
 
@@ -219,6 +269,47 @@ extern "C" fn c_has_capability(_ctx: *mut c_void, capability: *const c_char) -> 
         .contains(&capability)
 }
 
+/// Reads a value from the config document shipped with `Load`. See the
+/// `HostApi::get_config` contract for the return-value protocol.
+extern "C" fn c_get_config(
+    _ctx: *mut c_void,
+    key: *const c_char,
+    buf: *mut u8,
+    buf_len: usize,
+) -> usize {
+    if !allowed(Capability::Config) {
+        return 0;
+    }
+    let Some(key) = cstr(key) else { return 0 };
+    let config = CONFIG.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let Some(value) = config_value_at(&config, &key) else {
+        return 0;
+    };
+    let Ok(json) = serde_json::to_vec(&value) else {
+        return 0;
+    };
+    if buf.is_null() || buf_len == 0 {
+        return json.len();
+    }
+    if buf_len < json.len() {
+        return json.len();
+    }
+    unsafe {
+        std::ptr::copy_nonoverlapping(json.as_ptr(), buf, json.len());
+    }
+    json.len()
+}
+
+/// Walks a dotted key (`""` = the whole document, `"mt5.server"` =
+/// `[mt5] server`) in the config JSON document.
+fn config_value_at(config: &serde_json::Value, key: &str) -> Option<serde_json::Value> {
+    let mut value = config;
+    for part in key.split('.').filter(|p| !p.is_empty()) {
+        value = value.get(part)?;
+    }
+    Some(value.clone())
+}
+
 /// Calls every callback subscribed to `topic` (or to the `"*"` wildcard).
 /// The list is copied first so a callback may subscribe or publish without
 /// deadlocking on SUBS.
@@ -267,7 +358,7 @@ fn main() {
     let stream = TcpStream::connect(("127.0.0.1", port)).expect("cannot connect to host");
     stream.set_nodelay(true).ok();
     let read_half = stream.try_clone().expect("cannot clone socket");
-    let _ = WRITER.set(Mutex::new(stream));
+    *WRITER.lock().unwrap_or_else(|e| e.into_inner()) = Some(stream);
 
     // The API table must outlive the plugin, so it is leaked on purpose.
     let api: &'static HostApi = Box::leak(Box::new(HostApi {
@@ -281,6 +372,9 @@ fn main() {
         close_panel: c_close_panel,
         register_menu_item: c_register_menu_item,
         has_capability: c_has_capability,
+        register_process_meta: c_register_process_meta,
+        get_config: c_get_config,
+        bus_request: c_bus_request,
     }));
 
     let mut lib: Option<Library> = None;
@@ -289,10 +383,12 @@ fn main() {
             continue;
         };
         match msg {
-            RunnerMessage::Load { path, capabilities } => {
+            RunnerMessage::Load { path, capabilities, config } => {
                 // Remember what the host granted (deny by default: anything
                 // not in this list is refused from now on).
                 *CAPABILITIES.lock().unwrap_or_else(|e| e.into_inner()) = capabilities;
+                // The config snapshot is read locally by `get_config`.
+                *CONFIG.lock().unwrap_or_else(|e| e.into_inner()) = config;
                 let name = std::path::Path::new(&path)
                     .file_stem()
                     .map(|n| n.to_string_lossy().into_owned());
@@ -350,6 +446,10 @@ mod tests {
     static COUNT: AtomicUsize = AtomicUsize::new(0);
     static LAST_LEN: AtomicUsize = AtomicUsize::new(0);
 
+    /// The runner state (CAPABILITIES / CONFIG / WRITER) is shared by every
+    /// test in this process; tests that touch it run one at a time.
+    static STATE_LOCK: Mutex<()> = Mutex::new(());
+
     #[test]
     fn dispatch_reaches_wildcard_subscribers() {
         COUNT.store(0, Ordering::SeqCst);
@@ -373,16 +473,17 @@ mod tests {
 
     #[test]
     fn gated_calls_require_their_capability() {
+        let _state = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let mut peer = listener.accept().unwrap().0;
         peer.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
-        let _ = WRITER.set(Mutex::new(stream));
+        *WRITER.lock().unwrap_or_else(|e| e.into_inner()) = Some(stream);
 
         let id = CString::new("panel").unwrap();
         let title = CString::new("Panel").unwrap();
         let content = CString::new("about:blank").unwrap();
-        let call = || unsafe {
+        let call = || {
             c_open_webview_panel(
                 std::ptr::null_mut(),
                 id.as_ptr(),
@@ -413,5 +514,148 @@ mod tests {
         // ...and a capability the plugin does not hold is still denied.
         CAPABILITIES.lock().unwrap_or_else(|e| e.into_inner()).clear();
         assert!(!asks("webview"));
+    }
+
+    /// Binds a fake host socket and installs it as the runner's writer, so
+    /// `send`ed messages can be read back.
+    fn fake_writer() -> TcpStream {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let stream = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let mut peer = listener.accept().unwrap().0;
+        peer.set_read_timeout(Some(Duration::from_millis(200))).unwrap();
+        *WRITER.lock().unwrap_or_else(|e| e.into_inner()) = Some(stream);
+        peer
+    }
+
+    fn read_line(peer: &mut TcpStream) -> String {
+        let mut byte = [0u8; 1];
+        let mut line = Vec::new();
+        loop {
+            match peer.read(&mut byte) {
+                Ok(1) => {
+                    if byte[0] == b'\n' {
+                        break;
+                    }
+                    line.push(byte[0]);
+                }
+                _ => break,
+            }
+        }
+        String::from_utf8_lossy(&line).into_owned()
+    }
+
+    fn cname(s: &str) -> CString {
+        CString::new(s).unwrap()
+    }
+
+    fn payload_bytes() -> &'static [u8] {
+        br#"{"page": 1}"#
+    }
+
+    #[test]
+    fn config_value_at_walks_dotted_keys() {
+        let doc: serde_json::Value = serde_json::json!({
+            "mt5": { "server": "Deriv-Demo", "terminals": ["a", "b"] },
+            "plain": "value"
+        });
+        assert_eq!(
+            config_value_at(&doc, "mt5.server").unwrap(),
+            serde_json::json!("Deriv-Demo")
+        );
+        assert_eq!(
+            config_value_at(&doc, "mt5.terminals").unwrap(),
+            serde_json::json!(["a", "b"])
+        );
+        assert_eq!(config_value_at(&doc, "plain").unwrap(), serde_json::json!("value"));
+        // Empty key = the whole document.
+        assert_eq!(config_value_at(&doc, "").unwrap(), doc);
+        assert_eq!(config_value_at(&doc, "mt5"), Some(doc.get("mt5").unwrap().clone()));
+        // Missing keys yield nothing.
+        assert!(config_value_at(&doc, "mt5.password").is_none());
+        assert!(config_value_at(&doc, "unknown").is_none());
+        assert!(config_value_at(&doc, "plain.nested").is_none());
+    }
+
+    #[test]
+    fn get_config_requires_the_config_capability() {
+        let _state = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut peer = fake_writer();
+        let key = cname("mt5.server");
+
+        *CONFIG.lock().unwrap_or_else(|e| e.into_inner()) =
+            serde_json::json!({ "mt5": { "server": "Demo" } });
+
+        // Deny by default: without the `config` capability nothing is
+        // returned and nothing is sent.
+        CAPABILITIES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        assert_eq!(c_get_config(std::ptr::null_mut(), key.as_ptr(), std::ptr::null_mut(), 0), 0);
+        assert!(read_line(&mut peer).is_empty(), "denied get_config must not send anything");
+
+        // With the capability the two-phase protocol works.
+        *CAPABILITIES.lock().unwrap_or_else(|e| e.into_inner()) = vec![Capability::Config];
+        let needed = c_get_config(std::ptr::null_mut(), key.as_ptr(), std::ptr::null_mut(), 0);
+        assert!(needed > 0);
+        let mut buf = vec![0u8; needed];
+        let written = c_get_config(std::ptr::null_mut(), key.as_ptr(), buf.as_mut_ptr(), buf.len());
+        assert_eq!(written, needed);
+        assert_eq!(&buf[..written], b"\"Demo\"");
+
+        // Too small a buffer returns the required size without writing.
+        let mut small = [0u8; 2];
+        assert_eq!(c_get_config(std::ptr::null_mut(), key.as_ptr(), small.as_mut_ptr(), small.len()), needed);
+
+        // Missing keys return 0.
+        assert_eq!(c_get_config(std::ptr::null_mut(), cname("nope").as_ptr(), std::ptr::null_mut(), 0), 0);
+
+        // The whole document is readable too.
+        let needed = c_get_config(std::ptr::null_mut(), cname("").as_ptr(), std::ptr::null_mut(), 0);
+        assert!(needed > 0);
+    }
+
+    #[test]
+    fn bus_request_requires_the_publish_capability() {
+        let _state = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let mut peer = fake_writer();
+        let topic = cname("catalog.request");
+        let reply = cname("catalog.reply");
+        let id = cname("req-abc");
+
+        // Deny by default: no message is sent without `bus.publish`.
+        CAPABILITIES.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        c_bus_request(
+            std::ptr::null_mut(),
+            topic.as_ptr(),
+            payload_bytes().as_ptr(),
+            payload_bytes().len(),
+            reply.as_ptr(),
+            id.as_ptr(),
+        );
+        assert!(read_line(&mut peer).is_empty(), "denied bus_request must not send anything");
+
+        // With the capability the host receives a BusRequest message.
+        *CAPABILITIES.lock().unwrap_or_else(|e| e.into_inner()) = vec![Capability::BusPublish];
+        c_bus_request(
+            std::ptr::null_mut(),
+            topic.as_ptr(),
+            payload_bytes().as_ptr(),
+            payload_bytes().len(),
+            reply.as_ptr(),
+            id.as_ptr(),
+        );
+        let msg: RunnerMessage = serde_json::from_str(&read_line(&mut peer)).unwrap();
+        match msg {
+            RunnerMessage::BusRequest {
+                topic,
+                payload,
+                reply_topic,
+                request_id,
+            } => {
+                assert_eq!(topic, "catalog.request");
+                assert_eq!(kroner_plugin_api::decode_payload(&payload), payload_bytes().to_vec());
+                assert_eq!(reply_topic, "catalog.reply");
+                assert_eq!(request_id, "req-abc");
+            }
+            other => panic!("unexpected message: {other:?}"),
+        }
     }
 }

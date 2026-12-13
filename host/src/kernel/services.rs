@@ -80,6 +80,12 @@ pub struct ProcessRow {
     pub action: String,
     /// Plugin path for `unload` rows.
     pub plugin_path: Option<String>,
+    /// Optional structured metadata from `register_process_meta`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+    /// Optional grouping key from `register_process_meta`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -257,6 +263,8 @@ impl ServiceHub {
                     status: p.status,
                     action,
                     plugin_path,
+                    label: p.label,
+                    group: p.group,
                 }
             })
             .collect();
@@ -411,11 +419,30 @@ mod tests {
             status: "Running".into(),
             action: "kill".into(),
             plugin_path: None,
+            label: Some("run 42".into()),
+            group: Some("run-42".into()),
         })
         .unwrap();
         for field in ["pid", "name", "parent", "cpu", "mem_kb", "status", "action"] {
             assert!(process.get(field).is_some(), "missing {field}");
         }
+        // Metadata fields are present when set and omitted when not (the
+        // plugins parse by field name with defaults).
+        assert_eq!(process.get("label").unwrap(), "run 42");
+        let bare = serde_json::to_value(ProcessRow {
+            pid: 1,
+            name: "n".into(),
+            parent: "p".into(),
+            cpu: 1.0,
+            mem_kb: 2,
+            status: "Running".into(),
+            action: "kill".into(),
+            plugin_path: None,
+            label: None,
+            group: None,
+        })
+        .unwrap();
+        assert!(bare.get("label").is_none() && bare.get("group").is_none());
 
         let registry = serde_json::to_value(PluginRegistry {
             folder: "plugins".into(),

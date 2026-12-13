@@ -1,10 +1,14 @@
 use super::bus::{BusEvent, MessageBus};
+use super::config;
 use super::hot_reload::{self, HotReloadManager};
 use super::permissions;
 use super::process::ProcessRegistry;
 use super::session::SessionPlugin;
 use crossbeam_channel::{unbounded, Receiver, Sender};
-use kroner_plugin_api::{decode_payload, encode_payload, Capability, PythonIpcMessage, RunnerMessage, UiNode};
+use kroner_plugin_api::{
+    decode_payload, encode_bus_request, encode_payload, next_request_id, Capability,
+    PythonIpcMessage, RunnerMessage, UiNode,
+};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::net::{TcpListener, TcpStream};
 use std::collections::HashMap;
@@ -640,20 +644,33 @@ impl PluginManager {
     }
 
     /// Stops one plugin process: asks a runner to shut down, then kills it
-    /// if it is still alive shortly after.
+    /// with its whole process tree if it is still alive shortly after. The
+    /// kill-tree covers both the processes the plugin registered and the
+    /// unregistered OS children it spawned (`taskkill /T` on Windows), so
+    /// workers never outlive their plugin.
     fn stop_process(&self, plugin: &LoadedPlugin) {
         if let Some(control) = &plugin.control {
             let _ = send_to(control, &RunnerMessage::Shutdown);
         }
+        let name = plugin.name.clone();
         if let Some(pid) = plugin.pid {
             tracing::info!(plugin = %plugin.name, pid = pid, "Plugin: stopping process");
             let processes = self.host.processes.clone();
             let grace = if plugin.is_python { 0 } else { 1500 };
             thread::spawn(move || {
                 thread::sleep(Duration::from_millis(grace));
-                if processes.list().iter().any(|p| p.pid == pid) {
-                    processes.kill_process(pid);
+                let still_alive = processes.list().iter().any(|p| p.pid == pid && p.status != "Exited");
+                if still_alive {
+                    processes.kill_tree(pid);
                 }
+                // Every process the plugin registered dies with it (even if
+                // the plugin itself already exited on its own).
+                processes.kill_children_of(&name, Some(pid));
+            });
+        } else {
+            let processes = self.host.processes.clone();
+            thread::spawn(move || {
+                processes.kill_children_of(&name, None);
             });
         }
     }
@@ -672,8 +689,13 @@ impl PluginManager {
         // nothing outlives the host (the job object covers a hard crash).
         thread::sleep(Duration::from_millis(400));
         for plugin in &plugins {
+            // Kill the registered workers first, then the plugin's own
+            // process tree.
+            self.host
+                .processes
+                .kill_children_of(&plugin.name, plugin.pid);
             if let Some(pid) = plugin.pid {
-                self.host.processes.kill_process(pid);
+                self.host.processes.kill_tree(pid);
             }
         }
         self.loaded.clear();
@@ -728,6 +750,7 @@ impl PluginManager {
             .arg(script_path)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped());
+        apply_env_filter(&mut command);
         no_window(&mut command);
         let mut child = command.spawn().map_err(|e| {
             tracing::error!(path = %script_path, error = %e, "Python plugin: failed to spawn python");
@@ -756,6 +779,22 @@ impl PluginManager {
 
         let stdout = child.stdout.take().ok_or("Missing stdout")?;
         let mut stdin = child.stdin.take().ok_or("Missing stdin")?;
+
+        // Push the plugin's parsed config snapshot right after startup, but
+        // only when the `config` capability is granted (deny by default: no
+        // capability, no config data in the plugin process).
+        if capabilities.contains(&Capability::Config) {
+            if let Some(doc) = config::load_config(&path_buf, &name) {
+                match serde_json::to_string(&PythonIpcMessage::Config { doc }) {
+                    Ok(line) => {
+                        if writeln!(stdin, "{line}").and_then(|_| stdin.flush()).is_err() {
+                            tracing::warn!(path = %script_path, "Python plugin: config push failed (process probably exited)");
+                        }
+                    }
+                    Err(e) => tracing::warn!(path = %script_path, error = %e, "Python plugin: config push serialisation failed"),
+                }
+            }
+        }
 
         let (py_tx, py_rx) = unbounded::<BusEvent>();
         let host = self.host.clone();
@@ -809,8 +848,30 @@ impl PluginManager {
                         host.bus.subscribe(name.clone(), topic, py_tx.clone());
                         None
                     }
-                    PythonIpcMessage::RegisterProcess { pid: sub_pid, name: proc_name } => {
-                        host.processes.register(sub_pid, proc_name, name.clone());
+                    PythonIpcMessage::BusRequest {
+                        topic,
+                        payload,
+                        reply_topic,
+                    } => {
+                        // The host owns the envelope: wrap the payload into
+                        // the bus request format and publish it on the
+                        // request topic; the reply is a normal publish on
+                        // reply_topic (the plugin subscribes to it itself).
+                        let bytes = serde_json::to_vec(&payload).unwrap_or_default();
+                        host.bus.publish(
+                            name.clone(),
+                            topic,
+                            encode_bus_request(&reply_topic, &next_request_id(), &bytes),
+                        );
+                        None
+                    }
+                    PythonIpcMessage::RegisterProcess {
+                        pid: sub_pid,
+                        name: proc_name,
+                        metadata,
+                    } => {
+                        host.processes
+                            .register_with_meta(sub_pid, proc_name, name.clone(), metadata);
                         None
                     }
                     PythonIpcMessage::UnregisterProcess { pid: sub_pid } => {
@@ -859,7 +920,10 @@ impl PluginManager {
                         panel_id,
                         root: UiNode::code(text),
                     }),
+                    // Host -> plugin direction (the config push); the reader
+                    // never produces it.
                     PythonIpcMessage::BusEvent { .. } => None,
+                    PythonIpcMessage::Config { .. } => None,
                 };
                 if let Some(command) = command {
                     let _ = host.ui_tx.send(command);
@@ -881,6 +945,78 @@ impl PluginManager {
 // ---------------------------------------------------------------------------
 // Process lifetime
 // ---------------------------------------------------------------------------
+
+/// Environment variables always passed through when the env whitelist is
+/// active (the OS basics a child needs to run at all). Compared
+/// case-insensitively.
+const ENV_SAFE_LIST: &[&str] = &[
+    "PATH", "PATHEXT", "SYSTEMDRIVE", "SYSTEMROOT", "WINDIR", "COMSPEC", "TEMP", "TMP",
+    "HOMEDRIVE", "HOMEPATH", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "PROGRAMDATA",
+    "PROGRAMFILES", "USERNAME", "COMPUTERNAME", "HOME", "LANG", "TZ",
+];
+
+/// The env whitelist for spawned plugin processes, configured with the
+/// `KRONER_ENV_ALLOW_PREFIX` host environment variable (comma-separated
+/// prefixes, e.g. `"KRONER_,SYSTEM_DRIVEN_TEMPLATES"`). Unset or empty means
+/// "inherit everything" (the historical, backward-compatible behaviour).
+fn env_allow_prefix() -> Option<Vec<String>> {
+    let raw = std::env::var("KRONER_ENV_ALLOW_PREFIX").ok()?;
+    let prefixes: Vec<String> = raw
+        .split(',')
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .map(str::to_string)
+        .collect();
+    if prefixes.is_empty() {
+        None
+    } else {
+        Some(prefixes)
+    }
+}
+
+/// Filters `vars` down to the safe-listed names plus every name starting
+/// with one of the allowed prefixes (case-insensitive). `None` when no
+/// whitelist is configured: the caller then simply inherits the full
+/// environment.
+fn filter_child_env(
+    allow: Option<&[String]>,
+    vars: &[(String, String)],
+) -> Option<Vec<(String, String)>> {
+    let allow = allow?;
+    let allowed_name = |name: &str| {
+        let upper = name.to_ascii_uppercase();
+        ENV_SAFE_LIST.iter().any(|s| *s == upper)
+            || allow
+                .iter()
+                .any(|p| upper.starts_with(&p.to_ascii_uppercase()))
+    };
+    Some(
+        vars.iter()
+            .filter(|(name, _)| allowed_name(name))
+            .cloned()
+            .collect(),
+    )
+}
+
+/// Applies the env whitelist to a process the host is about to spawn. When
+/// `KRONER_ENV_ALLOW_PREFIX` is set, the child only inherits the
+/// safe-listed variables plus everything matching an allowed prefix - a
+/// leaked secret in the host env (or an unrelated tool's variables) never
+/// reaches plugin processes or, through them, their workers.
+pub(crate) fn apply_env_filter(command: &mut Command) {
+    let allow = env_allow_prefix();
+    let Some(filtered) = filter_child_env(allow.as_deref(), &std::env::vars().collect::<Vec<_>>())
+    else {
+        return;
+    };
+    tracing::info!(
+        passed = filtered.len(),
+        dropped = std::env::vars().count() - filtered.len(),
+        "Spawn env: whitelist active (KRONER_ENV_ALLOW_PREFIX)"
+    );
+    command.env_clear();
+    command.envs(filtered);
+}
 
 /// On Windows, puts a child process into the host's job object so it cannot
 /// outlive the host, even if the host crashes.
@@ -1004,28 +1140,47 @@ fn forward_output<R: std::io::Read + Send + 'static>(name: String, pid: u32, pip
     });
 }
 
-/// Decides a plugin's capabilities. The saved session wins when present
-/// (restoring exactly the set the plugin had), otherwise the manifest is
-/// parsed. Deny by default: no manifest, no capabilities.
+/// Decides a plugin's capabilities. **The manifest wins** (deny by default
+/// stays intact: a manifest never grants more than it declares): when the
+/// manifest grants a non-empty set, it overrides the saved session, so a
+/// patched `plugin.toml` takes effect on the next load without an unload or
+/// session reset. The saved session is only used when the plugin has no
+/// manifest at all (e.g. a lost manifest) or grants nothing, so restoring a
+/// session never grants a capability the manifest denies. Every decision is
+/// logged.
 fn resolve_capabilities(
     path: &Path,
     name: String,
     saved: Option<Vec<Capability>>,
 ) -> Vec<Capability> {
+    let manifest = permissions::capabilities_for(path);
     match saved {
-        Some(caps) => {
-            let manifest = permissions::capabilities_for(path);
-            if manifest != caps {
-                tracing::info!(
-                    plugin = %name,
-                    saved = ?capability_names(&caps),
-                    manifest = ?capability_names(&manifest),
-                    "Capabilities: the saved session differs from the manifest; using the saved set"
-                );
-            }
+        // No manifest at all (lost or removed): fall back to the saved
+        // session so the plugin does not silently lose its grants.
+        Some(caps)
+            if !caps.is_empty()
+                && permissions::manifest_path_for(path).is_none() =>
+        {
+            tracing::warn!(
+                plugin = %name,
+                saved = ?capability_names(&caps),
+                "Capabilities: no manifest found; using the saved session set"
+            );
             caps
         }
-        None => permissions::capabilities_for(path),
+        // Manifest present: it wins over the saved session (also when it
+        // grants nothing - deny by default).
+        Some(caps) if manifest != caps => {
+            tracing::info!(
+                plugin = %name,
+                manifest = ?capability_names(&manifest),
+                saved = ?capability_names(&caps),
+                "Capabilities: the saved session differs from the manifest; using the manifest set"
+            );
+            manifest
+        }
+        Some(_) => manifest,
+        None => manifest,
     }
 }
 
@@ -1058,6 +1213,7 @@ fn start_runner(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    apply_env_filter(&mut command);
     no_window(&mut command);
     let mut child = command
         .spawn()
@@ -1134,6 +1290,14 @@ fn start_runner(
         &RunnerMessage::Load {
             path: path.to_string_lossy().into_owned(),
             capabilities: capabilities.clone(),
+            // The plugin's own config snapshot; `get_config` reads it in the
+            // runner without a host round-trip. Only shipped when the
+            // `config` capability is granted (deny by default).
+            config: if capabilities.contains(&Capability::Config) {
+                config::load_config(&path, &name).unwrap_or(serde_json::Value::Null)
+            } else {
+                serde_json::Value::Null
+            },
         },
     )
     .map_err(|e| format!("could not send load request: {e}"))?;
@@ -1207,11 +1371,30 @@ fn runner_reader(
                 host.bus.subscribe(name.clone(), topic, bus_tx.clone());
                 None
             }
+            RunnerMessage::BusRequest {
+                topic,
+                payload,
+                reply_topic,
+                request_id,
+            } => {
+                // The host owns the envelope format: wrap the raw payload
+                // and publish it on the request topic. The reply is a normal
+                // publish on reply_topic (the plugin subscribes to it
+                // itself), so no synchronous round-trip is needed.
+                host.bus.publish(
+                    name.clone(),
+                    topic,
+                    encode_bus_request(&reply_topic, &request_id, &decode_payload(&payload)),
+                );
+                None
+            }
             RunnerMessage::RegisterProcess {
                 pid: sub_pid,
                 name: proc_name,
+                metadata,
             } => {
-                host.processes.register(sub_pid, proc_name, name.clone());
+                host.processes
+                    .register_with_meta(sub_pid, proc_name, name.clone(), metadata);
                 None
             }
             RunnerMessage::UnregisterProcess { pid: sub_pid } => {
@@ -1271,4 +1454,102 @@ fn runner_reader(
         owner: name,
         pid,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use kroner_plugin_api::Capability;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        std::env::temp_dir().join(format!("kroner_plugin_host_{tag}_{}", std::process::id()))
+    }
+
+    /// A plugin file with a manifest granting exactly `webview`.
+    fn plugin_with_webview_manifest(tag: &str) -> (PathBuf, PathBuf) {
+        let dir = temp_dir(tag);
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = dir.join(format!("{tag}.plugin.toml"));
+        std::fs::write(&manifest, "[capabilities]\nwebview = true\n").unwrap();
+        let plugin = dir.join(format!("{tag}.dll"));
+        std::fs::write(&plugin, b"not really a dll").unwrap();
+        (plugin, dir)
+    }
+
+    #[test]
+    fn manifest_wins_over_the_saved_session() {
+        // Issue: a patched plugin.toml must take effect without an unload
+        // or a session reset.
+        let (plugin, dir) = plugin_with_webview_manifest("caps_manifest_wins");
+        // The saved session grants a different (stale) set...
+        let saved = vec![Capability::Config, Capability::MenuItem];
+        let resolved = resolve_capabilities(&plugin, "demo".into(), Some(saved.clone()));
+        // ...but the manifest set wins.
+        assert_eq!(resolved, vec![Capability::WebView]);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn manifest_deny_wins_over_saved_grants() {
+        // A manifest that exists but grants nothing must not be overridden
+        // by the session: deny by default stays intact.
+        let dir = temp_dir("caps_manifest_deny");
+        std::fs::create_dir_all(&dir).unwrap();
+        let manifest = dir.join("deny.plugin.toml");
+        std::fs::write(&manifest, "name = \"deny\"\n").unwrap();
+        let plugin = dir.join("deny.dll");
+        std::fs::write(&plugin, b"").unwrap();
+        let resolved = resolve_capabilities(&plugin, "deny".into(), Some(vec![Capability::WebView]));
+        assert!(resolved.is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn saved_session_is_used_only_without_a_manifest() {
+        // Lost/removed manifest: the saved session keeps the plugin's
+        // grants so it does not silently lose its permissions.
+        let dir = temp_dir("caps_no_manifest");
+        std::fs::create_dir_all(&dir).unwrap();
+        let plugin = dir.join("lost.dll");
+        std::fs::write(&plugin, b"").unwrap();
+        let saved = vec![Capability::WebView];
+        let resolved = resolve_capabilities(&plugin, "lost".into(), Some(saved.clone()));
+        assert_eq!(resolved, saved);
+        // Nothing saved and no manifest: deny by default.
+        assert!(resolve_capabilities(&plugin, "lost".into(), None).is_empty());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn env_whitelist_passes_safe_and_prefixed_names() {
+        let allow = vec!["KRONER_".to_string(), "MY_PLUGIN_".to_string()];
+        let vars = vec![
+            ("PATH".to_string(), "C:/bin".to_string()),
+            ("APPDATA".to_string(), "C:/appdata".to_string()),
+            ("KRONER_DATA_DIR".to_string(), "data".to_string()),
+            ("MY_PLUGIN_TOKEN".to_string(), "t".to_string()),
+            ("GITHUB_TOKEN".to_string(), "secret".to_string()),
+            ("kroner_python".to_string(), "py".to_string()),
+        ];
+        let filtered = filter_child_env(Some(&allow), &vars).unwrap();
+        let names: Vec<&str> = filtered.iter().map(|(n, _)| n.as_str()).collect();
+        // Safe-listed variables pass...
+        assert!(names.contains(&"PATH"));
+        assert!(names.contains(&"APPDATA"));
+        // ...as do allowed prefixes (case-insensitive)...
+        assert!(names.contains(&"KRONER_DATA_DIR"));
+        assert!(names.contains(&"MY_PLUGIN_TOKEN"));
+        assert!(names.contains(&"kroner_python"));
+        // ...but everything else (including secrets) is dropped.
+        assert!(!names.contains(&"GITHUB_TOKEN"));
+    }
+
+    #[test]
+    fn no_whitelist_configured_means_full_inheritance() {
+        let vars = vec![("GITHUB_TOKEN".to_string(), "secret".to_string())];
+        assert!(filter_child_env(None, &vars).is_none());
+        // An empty KRONER_ENV_ALLOW_PREFIX also means "no whitelist".
+        let filtered = filter_child_env(Some(&[]), &vars);
+        assert!(filtered.is_none() || filtered.unwrap().is_empty());
+    }
 }

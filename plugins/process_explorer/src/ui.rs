@@ -23,6 +23,16 @@ fn matches(s: &State, r: &Row) -> bool {
     needle.is_empty()
         || r.name.to_lowercase().contains(&needle)
         || r.parent.to_lowercase().contains(&needle)
+        || r.label
+            .as_deref()
+            .unwrap_or("")
+            .to_lowercase()
+            .contains(&needle)
+        || r.group
+            .as_deref()
+            .unwrap_or("")
+            .to_lowercase()
+            .contains(&needle)
 }
 
 fn tree(s: &State) -> UiNode {
@@ -49,6 +59,8 @@ fn tree(s: &State) -> UiNode {
                     r.pid.to_string(),
                     r.name.clone(),
                     r.parent.clone(),
+                    r.label.clone().unwrap_or_default(),
+                    r.group.clone().unwrap_or_default(),
                     cpu,
                     mem,
                     status,
@@ -63,7 +75,7 @@ fn tree(s: &State) -> UiNode {
         UiNode::heading(PANEL_TITLE),
         UiNode::muted("Host process, plugin processes and in-process DLL modules"),
         UiNode::row(vec![
-            UiNode::text_input(W_FILTER, s.filter.clone(), "Filter..."),
+            UiNode::text_input(W_FILTER, s.filter.clone(), "Filter (name, parent, label, group)..."),
             UiNode::styled(
                 format!("{count} of {} processes", s.rows.len()),
                 TextStyle::Small,
@@ -74,6 +86,8 @@ fn tree(s: &State) -> UiNode {
                 "PID".to_string(),
                 "NAME".to_string(),
                 "PARENT".to_string(),
+                "LABEL".to_string(),
+                "GROUP".to_string(),
                 "CPU".to_string(),
                 "MEMORY".to_string(),
                 "STATUS".to_string(),

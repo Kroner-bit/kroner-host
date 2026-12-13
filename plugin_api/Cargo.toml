@@ -1,6 +1,6 @@
 [package]
 name = "kroner_plugin_api"
-version = "1.2.0"
+version = "1.3.0"
 edition = "2021"
 description = "Common plugin protocol for modular Rust hosts: C-ABI HostApi, declarative UiNode/UiEvent UI trees, RunnerMessage IPC"
 documentation = "https://docs.rs/kroner_plugin_api"

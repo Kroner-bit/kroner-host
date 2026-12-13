@@ -4,6 +4,7 @@ pub mod dock;
 pub mod docs_server;
 pub mod plugin_host;
 pub mod bus;
+pub mod config;
 pub mod hot_reload;
 pub mod layout;
 pub mod session;
@@ -35,6 +36,8 @@ pub use permissions::{
 pub use logging::{init_logging, Logging, LogBridge};
 #[allow(unused_imports)]
 pub use process::{ProcessRegistry, ManagedProcess};
+#[allow(unused_imports)]
+pub use config::{config_path_for, load_config};
 #[allow(unused_imports)]
 pub use hot_reload::{HotReloadConfig, hot_reload_config_for};
 #[allow(unused_imports)]
